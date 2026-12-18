@@ -7,14 +7,19 @@ import {
   SNAPSHOT_UPDATED_AT,
   SYNC_LOGS,
 } from "./jobs_data.ts";
+import { createCloudAgentsClient } from "./cloud-agents.mjs";
+import { readSSE } from "./sse.mjs";
 
 const DEFAULT_BASE_URL = "https://api.deepseek.com";
 const DEFAULT_MODEL = "deepseek-chat";
+const QODER_CLOUD_ORIGIN = "https://gateway.qoder.com.cn";
 const DEFAULT_ACCESS_CODE = "stdu2026";
 const DAILY_AI_LIMIT = 30;
 
-// In-memory rate limit per isolate
+// In-memory rate limit & cached QCA resource binding per isolate
 const dailyUsage = new Map<string, { day: string; count: number }>();
+let cachedQcaBinding: { agentId: string; agentVersion: number; envId: string } | null = null;
+let qcaInitPromise: Promise<{ agentId: string; agentVersion: number; envId: string }> | null = null;
 
 function jsonResp(payload: unknown, status = 200): Response {
   return Response.json(payload, {
@@ -29,6 +34,182 @@ function getServerKey(): string {
   } catch {
     return "";
   }
+}
+
+function getQoderPat(): string {
+  try {
+    return (Deno.env.get("QODER_PAT") || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+async function ensureQcaResources(cloud: any): Promise<{ agentId: string; agentVersion: number; envId: string }> {
+  if (cachedQcaBinding) return cachedQcaBinding;
+  if (qcaInitPromise) return await qcaInitPromise;
+
+  qcaInitPromise = (async () => {
+    const envMeta = { app: "railway-career-agent", role: "qa-env-v1" };
+    const agentMeta = { app: "railway-career-agent", role: "qa-agent-v1" };
+
+    // 1. Reuse or create Cloud Environment
+    const envs = await cloud.findResources("environments", envMeta, 5);
+    let envId = envs?.[0]?.id || "";
+    if (!envId) {
+      const createdEnv = await cloud.request("/api/v1/cloud/environments", {
+        method: "POST",
+        body: {
+          name: "Railway Career QA Env",
+          config: { type: "cloud" },
+          metadata: envMeta,
+        },
+      });
+      envId = createdEnv.id;
+    }
+
+    // 2. Reuse or create pure-QA Agent (no sandbox tools needed -> fastest response)
+    const agents = await cloud.findResources("agents", agentMeta, 5);
+    let agentId = agents?.[0]?.id || "";
+    let agentVersion = Number(agents?.[0]?.version || 1);
+    if (!agentId) {
+      const modelsResp = await cloud.request("/api/v1/cloud/models");
+      const modelsList = Array.isArray(modelsResp?.data) ? modelsResp.data : [];
+      const chosen = modelsList.find((m: any) => m && m.id && m.enabled !== false) || modelsList[0];
+      if (!chosen?.id) throw new Error("未找到可用的云端模型");
+
+      const createdAgent = await cloud.request("/api/v1/cloud/agents", {
+        method: "POST",
+        idempotencyKey: "railway-career-agent-qa-v1",
+        body: {
+          name: "铁轨智荐·铁路就业参谋",
+          model: chosen.id,
+          system:
+            "你是石家庄铁道大学「铁轨智荐」铁路行业就业智能参谋。请仅依据提问中附带的【铁路术语词典】与【最新真实在招岗位证据】直接用简洁清晰的中文 Markdown（可配合表格与分点加粗）作答，绝不调用外部工具，绝不编造不存在的公告或薪资。",
+          tools: [],
+          metadata: agentMeta,
+        },
+      });
+      agentId = createdAgent.id;
+      agentVersion = Number(createdAgent.version || 1);
+    }
+
+    const binding = { agentId, agentVersion, envId };
+    cachedQcaBinding = binding;
+    return binding;
+  })();
+
+  try {
+    return await qcaInitPromise;
+  } finally {
+    qcaInitPromise = null;
+  }
+}
+
+function extractAgentTextFromEvents(events: any[]): string {
+  const parts: string[] = [];
+  for (const ev of events) {
+    if (!ev || typeof ev !== "object") continue;
+    const target = ev.type === "agent.message" ? ev : ev.event?.type === "agent.message" ? ev.event : null;
+    if (target && Array.isArray(target.content)) {
+      const txt = target.content
+        .filter((b: any) => b && (b.type === "text" || typeof b.text === "string"))
+        .map((b: any) => String(b.text || ""))
+        .join("");
+      if (txt.trim()) parts.push(txt.trim());
+    }
+  }
+  return parts.join("\n\n").trim();
+}
+
+async function callQoderCloudAgent(systemPrompt: string, userPrompt: string): Promise<string> {
+  const cloud = createCloudAgentsClient({ origin: QODER_CLOUD_ORIGIN, timeoutMs: 18000 });
+  const binding = await ensureQcaResources(cloud);
+
+  const sess = await cloud.request("/api/v1/cloud/sessions", {
+    method: "POST",
+    body: {
+      agent: { type: "agent", id: binding.agentId, version: binding.agentVersion },
+      environment_id: binding.envId,
+      title: "铁路就业在线咨询",
+    },
+  });
+  const sessionId = String(sess?.id || "");
+  if (!sessionId.startsWith("sess_")) {
+    throw new Error("云端会话初始化异常");
+  }
+
+  const fullPrompt = `${systemPrompt}\n\n${userPrompt}`;
+  const lifetime = new AbortController();
+  const timer = setTimeout(() => lifetime.abort(), 38000);
+
+  let streamHandle: { body: ReadableStream; close: () => void } | null = null;
+  const deltaChunks: string[] = [];
+  const bufferedMessages: string[] = [];
+
+  try {
+    streamHandle = await cloud.openStream(sessionId, { signal: lifetime.signal });
+
+    // Dispatch user prompt once stream is connected
+    await cloud.request(`/api/v1/cloud/sessions/${sessionId}/events`, {
+      method: "POST",
+      body: {
+        events: [{ type: "user.message", content: [{ type: "text", text: fullPrompt.slice(0, 3900) }] }],
+      },
+    });
+
+    for await (const frame of readSSE(streamHandle.body, { signal: lifetime.signal })) {
+      let ev: any;
+      try {
+        ev = JSON.parse(frame.data);
+      } catch {
+        continue;
+      }
+      const evType = String(ev?.type || frame.event || "");
+
+      if (evType === "event_delta" || ev?.delta?.type === "content_delta") {
+        const piece = ev?.delta?.content?.text;
+        if (typeof piece === "string" && piece) deltaChunks.push(piece);
+      } else if (evType === "agent.message" || ev?.event?.type === "agent.message") {
+        const msgTxt = extractAgentTextFromEvents([ev]);
+        if (msgTxt) bufferedMessages.push(msgTxt);
+      }
+
+      const statusVal = String(ev?.status || ev?.state || "");
+      const isIdle =
+        evType.includes("idle") ||
+        evType === "turn.completed" ||
+        evType === "session.idle" ||
+        statusVal === "idle" ||
+        statusVal === "completed";
+      const isFailed = evType.includes("error") || evType.includes("failed") || statusVal === "failed";
+
+      if (isIdle && (bufferedMessages.length > 0 || deltaChunks.length > 0)) {
+        break;
+      }
+      if (isFailed) {
+        break;
+      }
+    }
+  } catch {
+    // Fall back to history query below if stream closes early
+  } finally {
+    clearTimeout(timer);
+    streamHandle?.close();
+  }
+
+  if (bufferedMessages.length > 0) {
+    return bufferedMessages.join("\n\n").trim();
+  }
+  if (deltaChunks.length > 0) {
+    return deltaChunks.join("").trim();
+  }
+
+  // Reconcile from history endpoint
+  const hist = await cloud.request(`/api/v1/cloud/sessions/${sessionId}/events?order=asc&limit=50`);
+  const histText = extractAgentTextFromEvents(Array.isArray(hist?.data) ? hist.data : []);
+  if (histText) return histText;
+
+  throw new Error("云端模型暂未返回文本");
 }
 
 function expandGlossary(query: string): string[] {
@@ -389,7 +570,8 @@ export async function handler(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const action = (url.searchParams.get("action") || "").trim();
   const serverKey = getServerKey();
-  const serverAiConfigured = Boolean(serverKey);
+  const qoderPat = getQoderPat();
+  const serverAiConfigured = Boolean(serverKey || qoderPat);
 
   // 1. Health
   if (action === "health" || (!action && request.method === "GET")) {
@@ -594,24 +776,41 @@ export async function handler(request: Request): Promise<Response> {
     });
   }
 
-  // Resolve active API key for AI actions
-  const resolveActiveKey = (): { key: string; base: string; mode: string; notice: string } => {
-    if (userKey) return { key: userKey, base: userBase || DEFAULT_BASE_URL, mode: "user_key", notice: "" };
+  // Resolve active AI provider for AI actions ("user_key" | "deepseek_server" | "qoder_cloud" | "rule_only")
+  const resolveActiveProvider = (): { provider: string; key: string; base: string; mode: string; notice: string } => {
+    if (userKey) return { provider: "deepseek", key: userKey, base: userBase || DEFAULT_BASE_URL, mode: "user_key", notice: "" };
     if (accessCode && accessCode !== DEFAULT_ACCESS_CODE) {
-      return { key: "", base: "", mode: "rule_only", notice: "体验口令不正确，已回退为本地知识库规则结果。" };
+      return { provider: "none", key: "", base: "", mode: "rule_only", notice: "体验口令不正确，已回退为本地知识库规则结果。" };
     }
     if (serverKey) {
       if (!consumeDailyQuota(request)) {
-        return { key: "", base: "", mode: "rule_only", notice: `今日免费 AI 额度已达上限（${DAILY_AI_LIMIT} 次），可右上角填入个人 DeepSeek API Key 继续使用。` };
+        return { provider: "none", key: "", base: "", mode: "rule_only", notice: `今日免费 AI 额度已达上限（${DAILY_AI_LIMIT} 次），可右上角填入个人 API Key 继续使用。` };
       }
-      return { key: serverKey, base: DEFAULT_BASE_URL, mode: "server_key", notice: "" };
+      return { provider: "deepseek", key: serverKey, base: DEFAULT_BASE_URL, mode: "server_key", notice: "" };
+    }
+    if (qoderPat) {
+      if (!consumeDailyQuota(request)) {
+        return { provider: "none", key: "", base: "", mode: "rule_only", notice: `今日免费 AI 额度已达上限（${DAILY_AI_LIMIT} 次），可右上角填入个人 API Key 继续使用。` };
+      }
+      return { provider: "qoder", key: "", base: "", mode: "server_key", notice: "" };
     }
     return {
+      provider: "none",
       key: "",
       base: "",
       mode: "rule_only",
-      notice: "提示：当前展示知识库规则检索结果；在右上角「AI 口令 / Key」填入 DeepSeek API Key（或在 Qoder 站点后台配置 DEEPSEEK_API_KEY Secret）即可开启大模型深度回答。",
+      notice: "提示：当前展示知识库规则检索结果；在右上角「AI 口令 / Key」填入 DeepSeek API Key 即可开启大模型深度回答。",
     };
+  };
+
+  const invokeResolvedAi = async (resolved: { provider: string; key: string; base: string }, sysPrompt: string, usrPrompt: string): Promise<string> => {
+    if (resolved.provider === "deepseek") {
+      return await callDeepSeek(resolved.key, resolved.base, sysPrompt, usrPrompt);
+    }
+    if (resolved.provider === "qoder") {
+      return await callQoderCloudAgent(sysPrompt, usrPrompt);
+    }
+    throw new Error("未配置可用模型");
   };
 
   // 7. Recommend
@@ -653,9 +852,9 @@ export async function handler(request: Request): Promise<Response> {
     let authNotice = "";
 
     if (useAi && topItems.length) {
-      const resolved = resolveActiveKey();
+      const resolved = resolveActiveProvider();
       authNotice = resolved.notice;
-      if (resolved.key) {
+      if (resolved.provider !== "none") {
         const evidence = topItems.slice(0, 5).map((it, i) => {
           const j = it.job;
           return `[${i + 1}] 单位：${j.company} | 岗位：${j.job_title} | 类别：${j.category} | 招录：${j.headcount} | 学历：${j.education} | 地点：${String(j.location || "").slice(0, 100)} | 专业：${String(j.major_req || "").slice(0, 160)} | 匹配分：${it.score}`;
@@ -663,15 +862,17 @@ export async function handler(request: Request): Promise<Response> {
         const prompt =
           `请严格基于以下真实在招铁路行业岗位证据，为该同学（专业：${profile.major || "未填"}，学历：${profile.education || "本科"}，外语：${profile.english || "四级"}，意向：${profile.target_region || "不限"}）用 Markdown 输出 3 点简洁建议（1. 最优先冲刺的 2-3 个岗位及理由；2. 倒班/站段/专业核对等现实注意事项；3. 近 30 天网申与体检准备），严禁编造库外岗位：\n\n${evidence}`;
         try {
-          summary = await callDeepSeek(
-            resolved.key,
-            resolved.base,
+          summary = await invokeResolvedAi(
+            resolved,
             "你是严谨务实的铁路行业就业推荐 Agent，只依据给定真实岗位证据作答。",
             prompt,
           );
           aiMode = resolved.mode;
         } catch (e) {
-          authNotice = `AI 深度解读调用异常（${e instanceof Error ? e.message : "超时"}），已自动展示规则量化解读。`;
+          const msg = e instanceof Error ? e.message : "";
+          if (!msg.includes("ai_access_denied")) {
+            authNotice = `AI 深度解读调用异常（${msg || "超时"}），已自动展示规则量化解读。`;
+          }
           aiMode = "rule_fallback";
         }
       }
@@ -721,9 +922,9 @@ export async function handler(request: Request): Promise<Response> {
     let authNotice = "";
 
     if (useAi) {
-      const resolved = resolveActiveKey();
+      const resolved = resolveActiveProvider();
       authNotice = resolved.notice;
-      if (resolved.key) {
+      if (resolved.provider !== "none") {
         const ctxLines: string[] = [];
         if (glossaryHits.length) {
           ctxLines.push("【铁路术语词典】");
@@ -738,15 +939,17 @@ export async function handler(request: Request): Promise<Response> {
         const prompt =
           `请结合下方【铁路术语词典】与【最新真实在招岗位证据】，用清晰的 Markdown（可配合简短表格或分点加粗）回答同学的铁路就业问题。不编造不存在的公告或薪资。\n\n${ctxLines.join("\n")}\n\n【同学提问】${question}`;
         try {
-          answer = await callDeepSeek(
-            resolved.key,
-            resolved.base,
+          answer = await invokeResolvedAi(
+            resolved,
             "你是石家庄铁道大学铁路行业就业智能问答助手，回答严格基于检索到的真实证据。",
             prompt,
           );
           aiMode = resolved.mode;
         } catch (e) {
-          authNotice = `AI 问答调用异常（${e instanceof Error ? e.message : "超时"}），已回退展示知识库检索结果。`;
+          const msg = e instanceof Error ? e.message : "";
+          if (!msg.includes("ai_access_denied")) {
+            authNotice = `AI 问答调用异常（${msg || "超时"}），已回退展示知识库检索结果。`;
+          }
           aiMode = "rule_fallback";
         }
       }
