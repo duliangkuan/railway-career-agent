@@ -970,6 +970,138 @@ html, body {
   background: #fff;
   border: 1px solid var(--border);
   color: var(--text);
+  white-space: normal;
+  max-width: 100%;
+  padding: 14px 16px;
+}
+
+/* Markdown Rich Content (参考概率论复习浮窗金标准渲染) */
+.summary-body.md-content {
+  white-space: normal;
+}
+
+.md-content {
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.md-content .md-p {
+  margin: 0 0 8px;
+}
+
+.md-content .md-p:last-child {
+  margin-bottom: 0;
+}
+
+.md-content strong {
+  color: var(--rail-navy);
+  font-weight: 700;
+}
+
+.md-content .md-h {
+  font-weight: 700;
+  color: var(--rail-navy);
+  margin: 12px 0 6px;
+  line-height: 1.4;
+}
+
+.md-content .md-h:first-child {
+  margin-top: 0;
+}
+
+.md-content .md-h1,
+.md-content .md-h2 {
+  font-size: 15.5px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #e6eef7;
+}
+
+.md-content .md-h3,
+.md-content .md-h4 {
+  font-size: 14.5px;
+}
+
+.md-content .md-list {
+  margin: 6px 0 10px;
+  padding-left: 20px;
+}
+
+.md-content .md-list li {
+  margin: 4px 0;
+}
+
+.md-content .md-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 10px 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  -webkit-overflow-scrolling: touch;
+}
+
+.md-content table.md-table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 420px;
+  font-size: 13px;
+  line-height: 1.55;
+  background: #fff;
+}
+
+.md-content .md-table th,
+.md-content .md-table td {
+  border: 1px solid #dde6f0;
+  padding: 7px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.md-content .md-table th {
+  background: #edf4fc;
+  color: var(--rail-navy);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.md-content .md-table tbody tr:nth-child(even) td {
+  background: #f8fbff;
+}
+
+.md-content .md-code {
+  background: #eef3f9;
+  color: var(--rail-navy);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 12.5px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.md-content .md-pre {
+  background: #102033;
+  color: #e6eef8;
+  padding: 10px 12px;
+  border-radius: 8px;
+  overflow-x: auto;
+  font-size: 12.5px;
+  margin: 8px 0;
+}
+
+.md-content .md-quote {
+  margin: 8px 0;
+  padding: 6px 12px;
+  border-left: 3px solid var(--rail-blue);
+  background: #f4f8fd;
+  color: var(--text-muted);
+  border-radius: 0 6px 6px 0;
+}
+
+.md-content .md-hr {
+  border: none;
+  border-top: 1px dashed var(--border);
+  margin: 10px 0;
 }
 
 .chat-sources {

@@ -25,6 +25,160 @@ function sanitizeUrl(url) {
   return /^https?:\/\//i.test(raw) ? raw : "";
 }
 
+/**
+ * 轻量安全 Markdown 渲染器（参考概率论复习浮窗 mdLite 方案）：
+ * 先做全量 HTML 转义防 XSS，再渲染代码块、行内代码、表格、标题、列表、引用与加粗/斜体。
+ */
+function renderMarkdown(rawText) {
+  let t = escapeHtml(String(rawText ?? "")).replace(/\r\n?/g, "\n");
+  const keep = [];
+  const hold = (html) => {
+    const token = `\u0000MDK${keep.length}\u0000`;
+    keep.push(html);
+    return token;
+  };
+
+  // 保护围栏代码块与行内代码
+  t = t.replace(/```[a-zA-Z0-9_-]*\n?([\s\S]*?)```/g, (_, code) => {
+    return hold(`<pre class="md-pre"><code>${code.replace(/^\n+|\n+$/g, "")}</code></pre>`);
+  });
+  t = t.replace(/`([^`\n]+)`/g, (_, code) => hold(`<code class="md-code">${code}</code>`));
+
+  const lines = t.split("\n");
+  const out = [];
+  let inUl = false;
+  let inOl = false;
+
+  const closeLists = () => {
+    if (inUl) {
+      out.push("</ul>");
+      inUl = false;
+    }
+    if (inOl) {
+      out.push("</ol>");
+      inOl = false;
+    }
+  };
+
+  const splitTableRow = (row) =>
+    row
+      .trim()
+      .replace(/^\|/, "")
+      .replace(/\|$/, "")
+      .split("|")
+      .map((cell) => cell.trim());
+
+  const formatInline = (s) => {
+    let r = s;
+    // 兼容大模型偶发在 **...** 内侧多打空格的情况（如 **结论：...。 **）
+    r = r.replace(/\*\*([^\n*]+?)\*\*/g, (_, inner) => `<strong>${inner.trim()}</strong>`);
+    r = r.replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, (_, pre, inner) => `${pre}<em>${inner.trim()}</em>`);
+    return r;
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const ln = lines[i];
+
+    // 1. Markdown 表格检测：当前行含 | 且下一行为 |---|---| 分隔行
+    if (
+      ln.includes("|") &&
+      i + 1 < lines.length &&
+      lines[i + 1].includes("|") &&
+      /^[\s|:\-]+$/.test(lines[i + 1]) &&
+      lines[i + 1].includes("-")
+    ) {
+      closeLists();
+      const headers = splitTableRow(ln);
+      let tb = '<div class="md-table-wrap"><table class="md-table"><thead><tr>';
+      for (let c = 0; c < headers.length; c++) {
+        tb += `<th>${formatInline(headers[c])}</th>`;
+      }
+      tb += "</tr></thead><tbody>";
+      i += 2;
+      while (i < lines.length && lines[i].includes("|") && lines[i].trim() !== "") {
+        const cells = splitTableRow(lines[i]);
+        tb += "<tr>";
+        const colCount = Math.max(headers.length, cells.length);
+        for (let c = 0; c < colCount; c++) {
+          tb += `<td>${formatInline(cells[c] || "")}</td>`;
+        }
+        tb += "</tr>";
+        i++;
+      }
+      i--;
+      tb += "</tbody></table></div>";
+      out.push(tb);
+      continue;
+    }
+
+    // 2. 标题（# ~ ####）
+    const hm = ln.match(/^\s*(#{1,4})\s+(.*)$/);
+    if (hm) {
+      closeLists();
+      out.push(`<div class="md-h md-h${hm[1].length}">${formatInline(hm[2])}</div>`);
+      continue;
+    }
+
+    // 3. 引用块（>）
+    const bm = ln.match(/^\s*&gt;\s?(.*)$/);
+    if (bm) {
+      closeLists();
+      out.push(`<blockquote class="md-quote">${formatInline(bm[1])}</blockquote>`);
+      continue;
+    }
+
+    // 4. 分割线
+    if (/^\s*([-*_])\1{2,}\s*$/.test(ln)) {
+      closeLists();
+      out.push('<hr class="md-hr" />');
+      continue;
+    }
+
+    // 5. 无序列表
+    const um = ln.match(/^\s*[-*+•]\s+(.*)$/);
+    if (um) {
+      if (inOl) {
+        out.push("</ol>");
+        inOl = false;
+      }
+      if (!inUl) {
+        out.push('<ul class="md-list">');
+        inUl = true;
+      }
+      out.push(`<li>${formatInline(um[1])}</li>`);
+      continue;
+    }
+
+    // 6. 有序列表
+    const om = ln.match(/^\s*\d+[.)、]\s+(.*)$/);
+    if (om) {
+      if (inUl) {
+        out.push("</ul>");
+        inUl = false;
+      }
+      if (!inOl) {
+        out.push('<ol class="md-list">');
+        inOl = true;
+      }
+      out.push(`<li>${formatInline(om[1])}</li>`);
+      continue;
+    }
+
+    // 7. 空行 / 普通段落
+    closeLists();
+    if (!ln.trim()) {
+      out.push("");
+    } else {
+      out.push(`<p class="md-p">${formatInline(ln)}</p>`);
+    }
+  }
+  closeLists();
+
+  let html = out.filter((item) => item !== "").join("\n");
+  html = html.replace(/\u0000MDK(\d+)\u0000/g, (_, idx) => keep[Number(idx)] || "");
+  return html;
+}
+
 function hasAiCredentials() {
   return Boolean(state.accessCode || state.apiKey);
 }
@@ -580,7 +734,8 @@ function renderRecommendPayload(data) {
   }
 
   evalEl.textContent = `已评估 ${Number(data.total_evaluated || 0)} 条真实在招岗位`;
-  summaryEl.textContent = data.summary || "已完成匹配计算。";
+  summaryEl.classList.add("md-content");
+  summaryEl.innerHTML = renderMarkdown(data.summary || "已完成匹配计算。");
 
   const recs = data.recommendations || [];
   if (!recs.length) {
@@ -855,7 +1010,12 @@ function appendChatMessage(role, text, sources = []) {
       `</div>`;
   }
 
-  div.innerHTML = `<div class="chat-bubble">${escapeHtml(text)}${srcHtml}</div>`;
+  const bodyHtml =
+    role === "bot"
+      ? `<div class="md-content">${renderMarkdown(text)}</div>`
+      : escapeHtml(text);
+
+  div.innerHTML = `<div class="chat-bubble">${bodyHtml}${srcHtml}</div>`;
   box.appendChild(div);
   box.scrollTop = box.scrollHeight;
 }
