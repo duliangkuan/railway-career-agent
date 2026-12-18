@@ -4,7 +4,9 @@ __pycache__/
 .dev.vars
 .venv/
 venv/
+.vercel
 data/railway_jobs.db
 data/*.db-journal
+.pytest_cache/
 .DS_Store
 *.log

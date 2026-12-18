@@ -4,7 +4,8 @@
 无外部重型向量库进程依赖，可在本地 Flask 与无状态公网环境毫秒级启动。
 """
 import math
-import re
+import os
+import tempfile
 from collections import Counter
 from typing import Any, Dict, List, Tuple
 
@@ -12,25 +13,46 @@ import jieba
 
 from crawler.taxonomy import RAILWAY_GLOSSARY, expand_query_with_glossary
 
-# 向 jieba 注入铁路行业专有词汇，避免被切碎
-for term, info in RAILWAY_GLOSSARY.items():
-    jieba.add_word(term, freq=10000)
-    for a in info.get("aliases", "").split(","):
-        if a.strip():
-            jieba.add_word(a.strip(), freq=5000)
-for extra_word in [
-    "车辆工程", "机械工程", "机械设计制造及其自动化", "交通运输", "轨道交通信号与控制",
-    "电气工程及其自动化", "土木工程", "动车组机械师", "机务乘务", "机务检修",
-    "车务调车", "客车运维", "货车运维", "工务运维", "供电运维", "电务运维",
-    "中国中车", "中国铁建", "中国中铁", "石家庄铁道大学"
-]:
-    jieba.add_word(extra_word, freq=10000)
+
+def _configure_jieba_safe() -> None:
+    """确保 jieba 词典缓存写入可写临时目录（兼容 Vercel 等只读应用目录）。"""
+    is_serverless = bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
+    if is_serverless and os.path.isdir("/tmp") and os.access("/tmp", os.W_OK):
+        tmp_dir = "/tmp"
+    else:
+        tmp_dir = tempfile.gettempdir()
+
+    try:
+        jieba.dt.tmp_dir = tmp_dir
+        jieba.dt.cache_file = os.path.join(tmp_dir, "jieba.cache")
+        jieba.initialize()
+    except Exception:
+        pass
+
+    try:
+        for term, info in RAILWAY_GLOSSARY.items():
+            jieba.add_word(term, freq=10000)
+            for a in info.get("aliases", "").split(","):
+                if a.strip():
+                    jieba.add_word(a.strip(), freq=5000)
+        for extra_word in [
+            "车辆工程", "机械工程", "机械设计制造及其自动化", "交通运输", "轨道交通信号与控制",
+            "电气工程及其自动化", "土木工程", "动车组机械师", "机务乘务", "机务检修",
+            "车务调车", "客车运维", "货车运维", "工务运维", "供电运维", "电务运维",
+            "中国中车", "中国铁建", "中国中铁", "石家庄铁道大学",
+        ]:
+            jieba.add_word(extra_word, freq=10000)
+    except Exception:
+        pass
+
+
+_configure_jieba_safe()
 
 
 def tokenize(text: str) -> List[str]:
     if not text:
         return []
-    tokens = [w.strip().lower() for w in jieba.cut(text) if len(w.strip()) >= 2]
+    tokens = [w.strip().lower() for w in jieba.cut(str(text)) if len(w.strip()) >= 2]
     return tokens
 
 
@@ -126,7 +148,7 @@ class HybridJobRetriever:
 
             cos_sim = dot / (q_norm * self.tfidf_norms[idx]) if dot > 0 else 0.0
             # 精确子串加分
-            raw_title = (self.jobs[idx].get("job_title", "") + " " + self.jobs[idx].get("company", "")).lower()
+            raw_title = (str(self.jobs[idx].get("job_title", "")) + " " + str(self.jobs[idx].get("company", ""))).lower()
             exact_bonus = 0.25 if query.strip().lower() in raw_title else 0.0
             final_score = 0.65 * (bm25 / (bm25 + 5.0)) + 0.35 * cos_sim + exact_bonus
             if final_score > 0:
@@ -134,6 +156,12 @@ class HybridJobRetriever:
 
         scored.sort(key=lambda x: x[1], reverse=True)
         return [(self.jobs[i], s) for i, s in scored[:top_k]]
+
+
+def _safe_str(val: Any, default: str = "") -> str:
+    if val is None:
+        return default
+    return str(val).strip()
 
 
 def score_profile_against_job(profile: Dict[str, Any], job: Dict[str, Any]) -> Dict[str, Any]:
@@ -146,27 +174,27 @@ def score_profile_against_job(profile: Dict[str, Any], job: Dict[str, Any]) -> D
     4. 工作性质与倒班/外勤适配度（10 分）
     5. 技能/简历文本语义相关度（10 分）
     """
-    major = (profile.get("major") or "").strip()
-    education = (profile.get("education") or "本科").strip()
-    english = (profile.get("english") or "四级").strip()
-    target_region = (profile.get("target_region") or "不限").strip()
-    target_sector = (profile.get("target_sector") or "不限").strip()
-    accept_shift = bool(profile.get("accept_shift", True))
-    accept_outdoor = bool(profile.get("accept_outdoor", True))
-    skills_text = (profile.get("skills") or "") + " " + (profile.get("resume_text") or "")
+    p = profile if isinstance(profile, dict) else {}
+    major = _safe_str(p.get("major"))
+    education = _safe_str(p.get("education"), "本科") or "本科"
+    english = _safe_str(p.get("english"), "四级") or "四级"
+    target_region = _safe_str(p.get("target_region"), "不限") or "不限"
+    target_sector = _safe_str(p.get("target_sector"), "不限") or "不限"
+    accept_shift = bool(p.get("accept_shift", True))
+    accept_outdoor = bool(p.get("accept_outdoor", True))
+    skills_text = f"{_safe_str(p.get('skills'))} {_safe_str(p.get('resume_text'))}"
 
     reasons: List[str] = []
     warnings: List[str] = []
 
     # 1. 专业匹配（40 分）
     major_score = 12
-    major_req_text = (job.get("major_req") or "") + " " + " ".join(job.get("majors_list") or [])
+    major_req_text = _safe_str(job.get("major_req")) + " " + " ".join(str(m) for m in (job.get("majors_list") or []))
     if major:
         if major in major_req_text:
             major_score = 40
             reasons.append(f"专业高度对口：岗位要求明确包含「{major}」")
         else:
-            # 学科大类相近匹配
             major_groups = [
                 ["车辆工程", "机械工程", "机械设计制造及其自动化", "机械电子工程", "能源与动力工程", "智能制造工程", "材料"],
                 ["电气工程", "自动化", "轨道交通信号", "电子信息", "通信工程"],
@@ -190,7 +218,7 @@ def score_profile_against_job(profile: Dict[str, Any], job: Dict[str, Any]) -> D
                     warnings.append(f"专业要求中未直接出现「{major}」，投递前请核对官方附表")
 
     # 2. 学历与外语（20 分）
-    edu_req = job.get("education") or ""
+    edu_req = _safe_str(job.get("education"))
     edu_score = 16
     edu_rank = {"大专": 1, "专科": 1, "本科": 2, "硕士": 3, "研究生": 3, "博士": 4}
     user_rank = edu_rank.get(education, 2)
@@ -200,21 +228,24 @@ def score_profile_against_job(profile: Dict[str, Any], job: Dict[str, Any]) -> D
     elif ("硕士" in edu_req or "研究生" in edu_req) and "本科" not in edu_req and user_rank < 3:
         edu_score = 6
         warnings.append(f"岗位优先/限定「{edu_req}」，本科生竞争力或资格受限")
-    elif "大专" in edu_req and "本科" not in edu_req and user_rank >= 2:
+    elif ("大专" in edu_req or "专科" in edu_req) and "本科" not in edu_req and user_rank >= 2:
         edu_score = 10
-        warnings.append("该公告主要面向大专学历批次，本科生建议优先关注本科及以上批次")
+        warnings.append("该公告主要面向专科/大专学历批次，本科生建议优先关注本科及以上批次")
+    elif ("大专" in edu_req or "专科" in edu_req) and user_rank == 1:
+        edu_score = 20
+        reasons.append(f"学历符合要求（岗位：{edu_req}）")
     else:
         edu_score = 20
         reasons.append(f"学历符合要求（岗位：{edu_req or '本科及以上'}）")
 
-    lang_req = job.get("language_req") or ""
+    lang_req = _safe_str(job.get("language_req"))
     if "六级" in lang_req and "六级" not in english and "雅思" not in english:
         edu_score = max(4, edu_score - 5)
         warnings.append(f"外语要求「{lang_req}」，需核对个人外语证书")
 
     # 3. 地区/路局与单位类型偏好（20 分）
     loc_score = 14
-    job_loc = f"{job.get('bureau_group', '')} {job.get('region', '')} {job.get('location', '')} {job.get('company', '')}"
+    job_loc = f"{_safe_str(job.get('bureau_group'))} {_safe_str(job.get('region'))} {_safe_str(job.get('location'))} {_safe_str(job.get('company'))}"
     if target_region and target_region != "不限":
         if target_region in job_loc:
             loc_score = 20
@@ -239,12 +270,12 @@ def score_profile_against_job(profile: Dict[str, Any], job: Dict[str, Any]) -> D
         nature_score -= 5
         warnings.append("该岗位包含现场/外勤作业，需提前评估工作环境")
     if nature_score >= 9 and work_nature:
-        reasons.append(f"工作性质匹配：{' / '.join(work_nature[:2])}")
+        reasons.append(f"工作性质匹配：{' / '.join(str(x) for x in work_nature[:2])}")
 
     # 5. 技能/简历文本补充加分（10 分）
     skill_score = 5
     if skills_text.strip():
-        job_blob = f"{job.get('job_title', '')} {job.get('category', '')} {job.get('major_req', '')} {job.get('description', '')}".lower()
+        job_blob = f"{_safe_str(job.get('job_title'))} {_safe_str(job.get('category'))} {_safe_str(job.get('major_req'))} {_safe_str(job.get('description'))}".lower()
         hits = [w for w in set(tokenize(skills_text)) if len(w) >= 2 and w in job_blob]
         if hits:
             skill_score = min(10, 5 + len(hits))

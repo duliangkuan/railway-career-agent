@@ -4,58 +4,74 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>铁轨智荐 · 铁路行业就业精准分析与推荐系统</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='%230f3d75'/><text x='50%' y='54%' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='34' font-family='sans-serif'>轨</text></svg>" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230f3d75'/><path d='M18 18h28a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6H18a6 6 0 0 1-6-6V24a6 6 0 0 1 6-6zm4 8v10h20V26H22zm-2 22l-4 6m28-6l4 6' stroke='white' stroke-width='3.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="container topbar-inner">
       <div class="brand">
-        <div class="brand-badge">轨</div>
+        <div class="brand-badge" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="6" y="4" width="20" height="18" rx="4" />
+            <path d="M6 15h20M11 19h.01M21 19h.01M10 22l-3 6M22 22l3 6M8 26h16" />
+          </svg>
+        </div>
         <div class="brand-text">
-          <h1>铁轨智荐 · 铁路行业就业分析与推荐系统</h1>
-          <p>石家庄铁道大学 2026 大创项目（202610107337）· LLM Agent + 铁路知识库混合检索</p>
+          <h1>铁轨智荐 · 铁路行业就业精准分析与推荐系统</h1>
+          <p>石家庄铁道大学 2026 大创项目（202610107337）· 混合检索 + 可解释量化匹配</p>
         </div>
       </div>
+
       <div class="topbar-actions">
-        <span class="status-pill" id="headerJobCount">岗位加载中...</span>
-        <button class="btn btn-outline btn-sm" id="openAuthModalBtn" type="button">AI 口令 / Key</button>
-        <button class="btn btn-outline btn-sm" id="openPrivacyModalBtn" type="button">数据合规告知</button>
+        <span class="status-pill" id="headerJobCount">在库真实岗位 269 条</span>
+        <button class="btn btn-header-auth btn-sm" id="openAuthModalBtn" type="button">
+          <span class="auth-dot" id="headerAuthDot" aria-hidden="true"></span>
+          <span id="headerAuthLabel">规则免口令</span>
+        </button>
+        <button class="btn btn-outline btn-sm" id="openPrivacyModalBtn" type="button">合规告知</button>
       </div>
     </div>
   </header>
 
-  <nav class="tabbar">
-    <div class="container tabbar-inner">
-      <button class="tab-btn active" data-tab="recommend" type="button">智能匹配推荐</button>
-      <button class="tab-btn" data-tab="jobs" type="button">铁路岗位库</button>
-      <button class="tab-btn" data-tab="qa" type="button">铁路就业问答</button>
-      <button class="tab-btn" data-tab="sync" type="button">数据监控与合规</button>
+  <nav class="tabbar" aria-label="主功能导航">
+    <div class="container tabbar-inner" role="tablist">
+      <button class="tab-btn active" role="tab" aria-selected="true" aria-controls="tab-recommend" data-tab="recommend" type="button">智能匹配推荐</button>
+      <button class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-jobs" data-tab="jobs" type="button">铁路岗位库</button>
+      <button class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-qa" data-tab="qa" type="button">铁路就业问答</button>
+      <button class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-sync" data-tab="sync" type="button">数据概览与合规</button>
     </div>
   </nav>
 
   <main class="container main-content">
     <!-- Tab 1: 智能匹配推荐 -->
-    <section class="tab-panel active" id="tab-recommend">
+    <section class="tab-panel active" id="tab-recommend" role="tabpanel">
       <div class="layout-two-col">
         <aside class="card form-card">
           <div class="card-head">
             <h2>个人就业画像</h2>
-            <span class="hint">填写画像或上传文字版 PDF 简历</span>
+            <span class="hint">规则匹配完全免费免口令</span>
           </div>
 
           <div class="upload-box" id="resumeUploadBox">
             <label for="resumeFileInput" class="upload-label">
-              <strong>上传 PDF 简历（本地内存解析，不落盘）</strong>
-              <span id="uploadStatusText">支持文字版 PDF，自动提取专业、学历、外语与经历</span>
+              <span class="upload-title-row">
+                <strong>上传 PDF 简历（可选）</strong>
+                <span class="privacy-chip">仅内存解析、绝不落盘</span>
+              </span>
+              <span id="uploadStatusText" class="upload-sub">拖拽或点击选择 .pdf 文件（≤ 5MB），自动提取专业、学历与外语</span>
             </label>
-            <input type="file" id="resumeFileInput" accept=".pdf" hidden />
+            <input type="file" id="resumeFileInput" accept=".pdf,application/pdf" hidden />
+            <div class="upload-actions" id="resumeActionsRow" hidden>
+              <span class="upload-file-name" id="resumeFileName"></span>
+              <button class="btn btn-ghost btn-xs" id="clearResumeBtn" type="button">清除简历</button>
+            </div>
           </div>
 
           <form id="profileForm" class="profile-form">
             <div class="form-row">
               <label for="majorInput">所学专业</label>
-              <input id="majorInput" list="majorOptions" value="车辆工程" placeholder="例如：车辆工程 / 机械工程 / 土木工程" />
+              <input id="majorInput" list="majorOptions" value="车辆工程" maxlength="100" placeholder="例如：车辆工程 / 机械工程 / 土木工程" />
               <datalist id="majorOptions"></datalist>
             </div>
 
@@ -66,7 +82,7 @@
                   <option value="本科" selected>本科</option>
                   <option value="硕士">硕士研究生</option>
                   <option value="博士">博士研究生</option>
-                  <option value="大专">大专/高职</option>
+                  <option value="大专">大专 / 专科</option>
                 </select>
               </div>
               <div class="form-row">
@@ -84,13 +100,13 @@
                 <label for="regionSelect">意向片区 / 路局</label>
                 <select id="regionSelect">
                   <option value="不限" selected>全国不限</option>
-                  <option value="华北">华北（北京/太原/呼和浩特局）</option>
-                  <option value="华东">华东（上海/济南/南昌局）</option>
-                  <option value="华中">华中（郑州/武汉局）</option>
-                  <option value="华南">华南（广州/南宁局）</option>
-                  <option value="东北">东北（哈尔滨/沈阳局）</option>
-                  <option value="西北">西北（西安/兰州/乌局/青藏）</option>
-                  <option value="西南">西南（成都/昆明局）</option>
+                  <option value="华北">华北（京/太/呼局）</option>
+                  <option value="华东">华东（沪/济/昌局）</option>
+                  <option value="华中">华中（郑/武局）</option>
+                  <option value="华南">华南（广/南局）</option>
+                  <option value="东北">东北（哈/沈局）</option>
+                  <option value="西北">西北（西/兰/乌/青藏）</option>
+                  <option value="西南">西南（成/昆局）</option>
                   <option value="北京局">中国铁路北京局</option>
                   <option value="太原局">中国铁路太原局</option>
                   <option value="哈尔滨局">中国铁路哈尔滨局</option>
@@ -124,30 +140,41 @@
             </div>
 
             <div class="checkbox-row">
-              <label><input type="checkbox" id="acceptShift" checked /> 接受值乘 / 轮班倒班</label>
-              <label><input type="checkbox" id="acceptOutdoor" checked /> 接受站段 / 外勤作业</label>
+              <label><input type="checkbox" id="acceptShift" checked /> 接受倒班 / 值乘</label>
+              <label><input type="checkbox" id="acceptOutdoor" checked /> 接受一线外勤作业</label>
             </div>
 
             <div class="form-row">
-              <label for="skillsInput">技能证书 / 个人补充（可选）</label>
-              <textarea id="skillsInput" rows="3" placeholder="如：SolidWorks、Python、机电控制、动车组认知实习、党员、学生干部..."></textarea>
+              <label for="skillsInput">技能补充 / 实习经历（可选）</label>
+              <textarea id="skillsInput" rows="3" maxlength="1000" placeholder="如：SolidWorks、Python、机电控制、动车组认知实习、学生干部..."></textarea>
             </div>
 
-            <div class="form-actions">
-              <button class="btn btn-primary" type="submit" id="btnRuleRecommend">生成精准匹配</button>
-              <button class="btn btn-accent" type="button" id="btnAiRecommend">AI 深度解读与规划</button>
+            <div class="form-actions-stack">
+              <button class="btn btn-primary btn-block" type="submit" id="btnRuleRecommend">生成精准匹配（免费免口令）</button>
+              <button class="btn btn-secondary btn-block" type="button" id="btnAiRecommend">AI 深度解读与规划</button>
             </div>
           </form>
         </aside>
 
         <section class="results-col">
+          <div class="notice-banner notice-amber" id="recommendProtectedBanner" hidden>
+            <div class="notice-content">
+              <strong id="recommendProtectedTitle">AI 深度功能未解锁，已为你展示规则引擎匹配结果</strong>
+              <p id="recommendProtectedDesc"></p>
+            </div>
+            <button class="btn btn-sm btn-accent" type="button" data-open-auth="1">配置口令/Key</button>
+          </div>
+
           <div class="card summary-card" id="recommendSummaryCard">
             <div class="card-head">
-              <h2>Agent 推荐结论与可解释说明</h2>
+              <div>
+                <h2>匹配结论与推荐综述</h2>
+                <span class="hint" id="recommendEvalCount">正在准备量化分析...</span>
+              </div>
               <span class="badge" id="recommendModeBadge">待匹配</span>
             </div>
             <div class="summary-body" id="recommendSummaryBody">
-              在左侧确认你的专业与偏好后，点击「生成精准匹配」即可基于真实采集的国铁 18 局及中车/中铁岗位库，计算多维量化匹配分并展示透明推荐理由。
+              确认左侧专业与求职偏好后，点击「生成精准匹配（免费免口令）」，即可基于国铁 18 局及中车/中铁真实招聘库计算 5 维量化匹配分并展示透明推荐理由。
             </div>
           </div>
 
@@ -157,34 +184,53 @@
     </section>
 
     <!-- Tab 2: 铁路岗位库 -->
-    <section class="tab-panel" id="tab-jobs">
+    <section class="tab-panel" id="tab-jobs" role="tabpanel" hidden>
       <div class="card filter-bar">
-        <div class="filter-row">
-          <input type="text" id="jobSearchInput" class="search-input" placeholder="输入关键词（支持铁路术语扩展，如：动车组、机务段、车辆工程、中车、北京局）" />
-          <select id="filterSource">
+        <div class="filter-search-row">
+          <input type="text" id="jobSearchInput" class="search-input" maxlength="200" placeholder="输入关键词（支持铁路术语扩展，如：动车组、机务段、车辆工程、中车、北京局）" />
+          <div class="filter-search-btns">
+            <button class="btn btn-primary" id="jobSearchBtn" type="button">检索岗位</button>
+            <button class="btn btn-outline-dark" id="resetJobsFilterBtn" type="button">重置筛选</button>
+          </div>
+        </div>
+
+        <div class="filter-selects-row">
+          <select id="filterSource" aria-label="来源筛选">
             <option value="全部">全部来源</option>
             <option value="中国铁路人才招聘网">中国铁路人才招聘网</option>
             <option value="国聘网">国聘网（中车/中铁/铁建）</option>
           </select>
-          <select id="filterCategory">
+          <select id="filterCategory" aria-label="岗位类别筛选">
             <option value="全部">全部岗位类别</option>
           </select>
-          <select id="filterEducation">
-            <option value="全部">全部学历</option>
-            <option value="本科">本科及以上</option>
-            <option value="硕士">硕士/研究生</option>
-            <option value="大专">大专/专科</option>
+          <select id="filterRegion" aria-label="意向地区或路局筛选">
+            <option value="全部">全部地区 / 路局</option>
+            <option value="华北">华北地区</option>
+            <option value="华东">华东地区</option>
+            <option value="华中">华中地区</option>
+            <option value="华南">华南地区</option>
+            <option value="东北">东北地区</option>
+            <option value="西北">西北地区</option>
+            <option value="西南">西南地区</option>
+            <option value="全国">全国多地</option>
           </select>
-          <button class="btn btn-primary" id="jobSearchBtn" type="button">混合检索</button>
+          <select id="filterEducation" aria-label="学历筛选">
+            <option value="全部">全部学历</option>
+            <option value="本科">本科及本科以上</option>
+            <option value="硕士">硕士 / 研究生</option>
+            <option value="大专">大专 / 专科</option>
+          </select>
         </div>
+
         <div class="filter-meta">
-          <span id="jobsCountLabel">共 0 条真实岗位</span>
-          <div class="quick-tags">
+          <span id="jobsCountLabel">正在加载真实岗位...</span>
+          <div class="quick-tags" aria-label="热门关键词快捷标签">
             <button class="chip" data-q="车辆工程" type="button">车辆工程</button>
             <button class="chip" data-q="动车组" type="button">动车组</button>
             <button class="chip" data-q="机务" type="button">机务段</button>
+            <button class="chip" data-q="供电" type="button">供电与信号</button>
             <button class="chip" data-q="中车" type="button">中国中车</button>
-            <button class="chip" data-q="土木工程" type="button">土木/工务</button>
+            <button class="chip" data-q="土木工程" type="button">土木 / 工务</button>
           </div>
         </div>
       </div>
@@ -194,63 +240,80 @@
     </section>
 
     <!-- Tab 3: 铁路就业问答 -->
-    <section class="tab-panel" id="tab-qa">
+    <section class="tab-panel" id="tab-qa" role="tabpanel" hidden>
       <div class="layout-qa">
         <div class="card qa-main">
           <div class="card-head">
-            <h2>铁路行业就业 RAG 智能问答</h2>
-            <span class="hint">先检索铁路术语词典 + 真实在招岗位证据，再生成回答</span>
+            <div>
+              <h2>铁路行业就业问答</h2>
+              <span class="hint">先检索铁路术语词典与真实岗位证据，再生成解答</span>
+            </div>
+            <span class="badge" id="qaModeBadge">知识库检索就绪</span>
+          </div>
+
+          <div class="notice-banner notice-amber" id="qaProtectedBanner" hidden>
+            <div class="notice-content">
+              <strong id="qaProtectedTitle">当前处于知识库规则问答模式（免口令可用）</strong>
+              <p id="qaProtectedDesc">未解锁体验口令或个人 API Key 时，系统会自动检索术语词典与真实岗位库返回结构化证据；配置后可开启大模型深度分析。</p>
+            </div>
+            <button class="btn btn-sm btn-accent" type="button" data-open-auth="1">配置口令/Key</button>
           </div>
 
           <div class="quick-questions">
             <button class="chip qa-sample" type="button">车辆工程本科进铁路局有哪些最对口的岗位？</button>
             <button class="chip qa-sample" type="button">动车组机械师、机务乘务和车辆段检修有什么区别？</button>
             <button class="chip qa-sample" type="button">去铁路局基层站段还是去中国中车做工艺研发怎么选？</button>
-            <button class="chip qa-sample" type="button">铁路局校招网申通常需要准备哪些必备材料和体检项目？</button>
+            <button class="chip qa-sample" type="button">铁路局校招网申通常需要准备哪些材料和体检项目？</button>
           </div>
 
-          <div class="chat-box" id="chatHistory">
+          <div class="chat-box" id="chatHistory" aria-live="polite">
             <div class="chat-msg bot">
-              <div class="chat-bubble">
-                你好，我是铁路行业就业问答 Agent。你可以直接问关于铁路局岗位术语（如机务段、动车组机械师、车务调车）、专业对口方向、或中车/中铁校招的问题。所有回答均基于当前已采集的真实岗位库与行业词典。
-              </div>
+              <div class="chat-bubble">你好，我是铁路行业就业问答助手。你可以直接提问关于铁路局岗位术语（如机务段、动车组机械师、车务调车）、专业对口方向或中车/中铁校招的问题。所有引用岗位均来自公开真实招聘库。</div>
             </div>
           </div>
 
           <form id="qaForm" class="qa-input-bar">
-            <input type="text" id="qaInput" placeholder="输入你的铁路求职问题..." required />
-            <button class="btn btn-primary" type="submit" id="qaSubmitBtn">提问</button>
+            <input type="text" id="qaInput" maxlength="500" placeholder="输入你的铁路求职问题（最多 500 字）..." required />
+            <button class="btn btn-primary" type="submit" id="qaSubmitBtn">发送提问</button>
           </form>
         </div>
 
         <aside class="card glossary-card">
           <div class="card-head">
-            <h2>铁路行业高频术语词典</h2>
+            <h2>铁路术语词典</h2>
+            <span class="hint" id="glossaryCountHint">行业词条</span>
+          </div>
+          <div class="form-row glossary-filter-row">
+            <input type="search" id="glossarySearchInput" placeholder="筛选术语（如：动车组、机务、车务）..." aria-label="筛选铁路术语词典" />
           </div>
           <div class="glossary-list" id="glossaryList"></div>
         </aside>
       </div>
     </section>
 
-    <!-- Tab 4: 数据监控与合规 -->
-    <section class="tab-panel" id="tab-sync">
+    <!-- Tab 4: 数据概览与合规 -->
+    <section class="tab-panel" id="tab-sync" role="tabpanel" hidden>
       <div class="stats-grid" id="statsCards"></div>
 
       <div class="layout-two-col-equal">
         <div class="card">
           <div class="card-head">
             <h2>岗位类别分布</h2>
+            <span class="hint" id="dataUpdatedHint"></span>
           </div>
           <div class="bar-chart" id="categoryChart"></div>
         </div>
 
         <div class="card">
           <div class="card-head">
-            <h2>24 小时自动刷新与同步日志</h2>
+            <div>
+              <h2>数据同步状态与日志</h2>
+              <span class="badge" id="syncEnvBadge">检测环境...</span>
+            </div>
             <button class="btn btn-primary btn-sm" id="triggerSyncBtn" type="button">立即刷新数据</button>
           </div>
           <p class="sync-desc" id="syncEnvDesc">
-            本地常驻运行时通过 APScheduler 每 24 小时自动增量同步；公网托管版通过 GitHub Actions 每日定时更新官方岗位快照。
+            本地常驻运行时可通过体验口令触发双源增量同步；公网托管版以只读快照模式运行，由 GitHub Actions 每 24 小时自动同步。
           </p>
           <div class="sync-log-list" id="syncLogList"></div>
         </div>
@@ -262,11 +325,11 @@
           <span class="badge badge-green">法学合规内嵌</span>
         </div>
         <div class="compliance-body">
-          <p>本项目严格遵循《中华人民共和国个人信息保护法》与《中华人民共和国数据安全法》要求，在系统设计阶段内嵌以下合规边界：</p>
+          <p>本项目严格遵循《中华人民共和国个人信息保护法》与《中华人民共和国数据安全法》要求，在架构与流程中强制落实以下合规红线：</p>
           <ul>
-            <li><strong>仅采集公开招聘公告</strong>：系统数据源仅限中国铁路人才招聘网与国聘网面向社会公开发布的岗位招聘信息，采集程序内置敏感词过滤机制，<strong>严格拒绝采集</strong>任何“拟录用公示”“面试名单”“人员公示”等涉及公民个人隐私的网页数据。</li>
-            <li><strong>简历仅内存临时处理</strong>：同学上传的 PDF 简历文件仅在服务器内存中完成文本提取与匹配计算，<strong>绝不写入服务器硬盘、数据库或第三方日志</strong>，关闭页面即清除。</li>
-            <li><strong>可验证、不编造</strong>：所有推荐岗位均附原始官方公告链接与采集时间戳，投递前请务必以中国铁路人才招聘网（rczp.china-railway.com.cn）及用人单位官网最新公告为准。</li>
+            <li><strong>仅采集公开招聘公告</strong>：系统数据源仅限中国铁路人才招聘网与国聘网面向社会公开发布的岗位招聘公告，采集阶段内置敏感词过滤，<strong>严禁采集或展示</strong>任何“拟录用公示”“面试名单”“人员公示”等涉及个人隐私的数据。</li>
+            <li><strong>PDF 简历仅内存解析、绝不落盘</strong>：上传的 PDF 简历文件仅在服务端内存中完成文本提取与特征匹配，<strong>绝不写入服务器磁盘、临时目录、SQLite 数据库或第三方日志</strong>，响应结束即销毁。</li>
+            <li><strong>可验证、不编造</strong>：所有推荐与检索结果均附原始官方公告链接与采集时间，不编造库外岗位或虚假调研数据；投递前请以用人单位官网最新公告为准。</li>
           </ul>
         </div>
       </div>
@@ -274,56 +337,57 @@
   </main>
 
   <!-- 岗位详情弹窗 -->
-  <div class="modal-backdrop" id="jobDetailModal" hidden>
+  <div class="modal-backdrop" id="jobDetailModal" role="dialog" aria-modal="true" aria-labelledby="modalJobTitle" hidden>
     <div class="modal-card modal-lg">
       <div class="modal-head">
         <h3 id="modalJobTitle">岗位详情</h3>
-        <button class="modal-close" id="closeJobModal" type="button">×</button>
+        <button class="modal-close" id="closeJobModal" type="button" aria-label="关闭">×</button>
       </div>
       <div class="modal-body" id="modalJobBody"></div>
     </div>
   </div>
 
   <!-- AI 口令 / Key 配置弹窗 -->
-  <div class="modal-backdrop" id="authModal" hidden>
+  <div class="modal-backdrop" id="authModal" role="dialog" aria-modal="true" aria-labelledby="authModalTitle" hidden>
     <div class="modal-card">
       <div class="modal-head">
-        <h3>AI 深度功能权限配置</h3>
-        <button class="modal-close" id="closeAuthModal" type="button">×</button>
+        <h3 id="authModalTitle">AI 深度功能权限配置</h3>
+        <button class="modal-close" id="closeAuthModal" type="button" aria-label="关闭">×</button>
       </div>
       <div class="modal-body">
-        <p class="modal-tip">岗位浏览、检索和量化匹配完全公开免口令；开启 AI 深度推荐解读与智能问答，输入体验口令或个人 API Key 即可（仅保存在当前浏览器本地，不上传持久化）。</p>
+        <p class="modal-tip">岗位浏览、关键词检索与规则量化匹配均完全公开免口令。如需启用 AI 深度解读与大模型问答，请输入体验口令或个人 API Key（仅保存于当前浏览器本地，点击保存时将向后端校验有效性）。</p>
         <div class="form-row">
-          <label for="accessCodeInput">体验口令（校内/答辩演示用）</label>
-          <input type="password" id="accessCodeInput" placeholder="输入体验口令（如 stdu2026）" />
+          <label for="accessCodeInput">体验口令（校内 / 答辩演示用）</label>
+          <input type="password" id="accessCodeInput" maxlength="128" autocomplete="off" placeholder="请输入体验口令" />
         </div>
         <div class="form-row">
           <label for="userApiKeyInput">或自带 DeepSeek / OpenAI 兼容 API Key（可选）</label>
-          <input type="password" id="userApiKeyInput" placeholder="sk-..." />
+          <input type="password" id="userApiKeyInput" maxlength="256" autocomplete="off" placeholder="sk-..." />
         </div>
         <div class="form-row">
-          <label for="userBaseUrlInput">自定义 Base URL（选填，默认 DeepSeek）</label>
-          <input type="text" id="userBaseUrlInput" placeholder="https://api.deepseek.com" />
+          <label for="userBaseUrlInput">自定义 Base URL（仅配合个人 Key 使用）</label>
+          <input type="url" id="userBaseUrlInput" maxlength="512" placeholder="https://api.deepseek.com" />
         </div>
+        <div class="auth-feedback" id="authVerifyFeedback" hidden></div>
         <div class="form-actions">
-          <button class="btn btn-primary" id="saveAuthBtn" type="button">保存配置</button>
-          <button class="btn btn-outline" id="clearAuthBtn" type="button">清空</button>
+          <button class="btn btn-primary" id="saveAuthBtn" type="button">校验并保存凭据</button>
+          <button class="btn btn-outline-dark" id="clearAuthBtn" type="button">清除凭据</button>
         </div>
       </div>
     </div>
   </div>
 
   <!-- 数据合规弹窗 -->
-  <div class="modal-backdrop" id="privacyModal" hidden>
+  <div class="modal-backdrop" id="privacyModal" role="dialog" aria-modal="true" aria-labelledby="privacyModalTitle" hidden>
     <div class="modal-card">
       <div class="modal-head">
-        <h3>隐私保护与数据合规声明</h3>
-        <button class="modal-close" id="closePrivacyModal" type="button">×</button>
+        <h3 id="privacyModalTitle">隐私保护与数据合规声明</h3>
+        <button class="modal-close" id="closePrivacyModal" type="button" aria-label="关闭">×</button>
       </div>
       <div class="modal-body">
-        <p>1. 本系统为石家庄铁道大学 2026 年大学生创新创业训练计划项目（编号：202610107337）研究成果，仅用于高校就业信息辅助分析。</p>
-        <p>2. 所有招聘岗位均来自中国铁路人才招聘网与国聘网公开招聘信息，已自动过滤一切涉及个人姓名的拟录用/面试公示页面。</p>
-        <p>3. 你填写的个人画像与上传的 PDF 简历仅用于当次实时匹配计算，不落盘、不留存、不向任何无关第三方共享。</p>
+        <p>1. 本系统为石家庄铁道大学 2026 年大学生创新创业训练计划项目（编号：202610107337）研究成果，仅用于高校就业信息精准分析辅助。</p>
+        <p>2. 所有招聘岗位均来自中国铁路人才招聘网与国聘网公开发布的招聘公告，已过滤任何涉及个人隐私的拟录用/面试公示页面。</p>
+        <p>3. 你填写的个人画像与上传的 PDF 简历仅在服务器内存中完成当次实时解析与计算，绝不落盘、不入库、不留存。</p>
         <div class="form-actions">
           <button class="btn btn-primary" id="ackPrivacyBtn" type="button">我已知晓</button>
         </div>
@@ -331,9 +395,11 @@
     </div>
   </div>
 
+  <div class="toast-container" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
+
   <footer class="footer">
     <div class="container">
-      石家庄铁道大学机械工程学院 · 2026 大学生创新创业训练计划项目（202610107337）· 开源协议 MIT
+      石家庄铁道大学机械工程学院 · 2026 大学生创新创业训练计划项目（202610107337）· 仅采集公开招聘公告，简历内存解析绝不落盘
     </div>
   </footer>
 

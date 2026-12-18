@@ -2,17 +2,30 @@ const state = {
   meta: null,
   resumeText: "",
   jobsPage: 1,
+  glossaryEntries: [],
+  jobRegistry: new Map(),
   accessCode: localStorage.getItem("rail_access_code") || "",
   apiKey: localStorage.getItem("rail_api_key") || "",
   baseUrl: localStorage.getItem("rail_base_url") || "",
+  isServerless: false,
 };
 
 function escapeHtml(str) {
-  return String(str || "")
+  return String(str ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function sanitizeUrl(url) {
+  const raw = String(url ?? "").trim();
+  return /^https?:\/\//i.test(raw) ? raw : "";
+}
+
+function hasAiCredentials() {
+  return Boolean(state.accessCode || state.apiKey);
 }
 
 function getAuthPayload() {
@@ -23,27 +36,120 @@ function getAuthPayload() {
   };
 }
 
+function showToast(message, type = "info", durationMs = 3600) {
+  const container = document.getElementById("toastContainer");
+  if (!container) return;
+  const el = document.createElement("div");
+  el.className = `toast toast-${type}`;
+  el.textContent = message;
+  container.appendChild(el);
+  setTimeout(() => {
+    if (el.parentNode) el.parentNode.removeChild(el);
+  }, durationMs);
+}
+
+async function safeFetchJson(url, options = {}) {
+  try {
+    const res = await fetch(url, options);
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+    const errMsg =
+      (data && ((data.error && data.error.message) || data.message)) ||
+      `请求失败（HTTP ${res.status}）`;
+    const errCode = (data && ((data.error && data.error.code) || data.code)) || "";
+    return { ok: res.ok, status: res.status, data, errMsg, errCode };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      data: null,
+      errMsg: "网络连接异常，请检查服务是否正常运行后重试。",
+      errCode: "NETWORK_ERROR",
+    };
+  }
+}
+
+function registerJob(job) {
+  if (!job || typeof job !== "object") return "";
+  const id = String(job.id || `${job.company || ""}_${job.job_title || ""}_${state.jobRegistry.size}`);
+  state.jobRegistry.set(id, job);
+  return id;
+}
+
+function updateAuthUi() {
+  const btn = document.getElementById("openAuthModalBtn");
+  const label = document.getElementById("headerAuthLabel");
+  const qaBanner = document.getElementById("qaProtectedBanner");
+  const qaBadge = document.getElementById("qaModeBadge");
+
+  if (state.apiKey) {
+    btn.classList.add("unlocked");
+    label.textContent = "AI 已解锁（个人 Key）";
+    qaBanner.hidden = true;
+    qaBadge.textContent = "个人 Key · AI 问答";
+  } else if (state.accessCode) {
+    btn.classList.add("unlocked");
+    label.textContent = "AI 已解锁（体验口令）";
+    qaBanner.hidden = true;
+    qaBadge.textContent = "AI 深度问答";
+  } else {
+    btn.classList.remove("unlocked");
+    label.textContent = "规则免口令";
+    qaBanner.hidden = false;
+    qaBadge.textContent = "知识库规则问答";
+  }
+}
+
 // Tabs
-document.querySelectorAll(".tab-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
-    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
-    btn.classList.add("active");
-    document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+function switchTab(tabName) {
+  document.querySelectorAll(".tab-btn").forEach((b) => {
+    const active = b.dataset.tab === tabName;
+    b.classList.toggle("active", active);
+    b.setAttribute("aria-selected", active ? "true" : "false");
   });
+  document.querySelectorAll(".tab-panel").forEach((p) => {
+    const active = p.id === "tab-" + tabName;
+    p.classList.toggle("active", active);
+    p.hidden = !active;
+  });
+}
+
+document.querySelectorAll(".tab-btn").forEach((btn) => {
+  btn.addEventListener("click", () => switchTab(btn.dataset.tab));
 });
 
 // Modals
+function closeAllModals() {
+  document.querySelectorAll(".modal-backdrop").forEach((m) => {
+    m.hidden = true;
+  });
+}
+
+function openModal(modalId) {
+  const modal = document.getElementById(modalId);
+  if (!modal) return;
+  modal.hidden = false;
+  const closeBtn = modal.querySelector(".modal-close");
+  if (closeBtn) closeBtn.focus();
+}
+
 function bindModal(openBtnId, modalId, closeBtnId) {
   const modal = document.getElementById(modalId);
+  if (!modal) return;
   if (openBtnId) {
-    document.getElementById(openBtnId).addEventListener("click", () => {
-      modal.hidden = false;
+    const openBtn = document.getElementById(openBtnId);
+    if (openBtn) openBtn.addEventListener("click", () => openModal(modalId));
+  }
+  const closeBtn = document.getElementById(closeBtnId);
+  if (closeBtn) {
+    closeBtn.addEventListener("click", () => {
+      modal.hidden = true;
     });
   }
-  document.getElementById(closeBtnId).addEventListener("click", () => {
-    modal.hidden = true;
-  });
   modal.addEventListener("click", (e) => {
     if (e.target === modal) modal.hidden = true;
   });
@@ -57,20 +163,89 @@ document.getElementById("ackPrivacyBtn").addEventListener("click", () => {
   document.getElementById("privacyModal").hidden = true;
 });
 
-// Load saved auth values into inputs
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeAllModals();
+});
+
+// Delegated triggers (open auth modal & job detail modal)
+document.addEventListener("click", (e) => {
+  const authTrigger = e.target.closest("[data-open-auth]");
+  if (authTrigger) {
+    openModal("authModal");
+    return;
+  }
+  const jobTrigger = e.target.closest('[data-action="job-detail"]');
+  if (jobTrigger) {
+    const job = state.jobRegistry.get(jobTrigger.dataset.jobId);
+    if (job) openJobDetail(job);
+  }
+});
+
+// Auth Modal Logic
 document.getElementById("accessCodeInput").value = state.accessCode;
 document.getElementById("userApiKeyInput").value = state.apiKey;
 document.getElementById("userBaseUrlInput").value = state.baseUrl;
 
-document.getElementById("saveAuthBtn").addEventListener("click", () => {
-  state.accessCode = document.getElementById("accessCodeInput").value.trim();
-  state.apiKey = document.getElementById("userApiKeyInput").value.trim();
-  state.baseUrl = document.getElementById("userBaseUrlInput").value.trim();
-  localStorage.setItem("rail_access_code", state.accessCode);
-  localStorage.setItem("rail_api_key", state.apiKey);
-  localStorage.setItem("rail_base_url", state.baseUrl);
-  document.getElementById("authModal").hidden = true;
-  alert("已保存在当前浏览器本地，接下来可直接点击「AI 深度解读与规划」或提问。");
+function setAuthFeedback(message, isOk) {
+  const box = document.getElementById("authVerifyFeedback");
+  if (!message) {
+    box.hidden = true;
+    box.textContent = "";
+    box.className = "auth-feedback";
+    return;
+  }
+  box.hidden = false;
+  box.textContent = message;
+  box.className = `auth-feedback ${isOk ? "ok" : "err"}`;
+}
+
+document.getElementById("saveAuthBtn").addEventListener("click", async () => {
+  const accessCode = document.getElementById("accessCodeInput").value.trim();
+  const apiKey = document.getElementById("userApiKeyInput").value.trim();
+  const baseUrl = document.getElementById("userBaseUrlInput").value.trim();
+
+  if (!accessCode && !apiKey) {
+    setAuthFeedback("请输入体验口令或个人 API Key，或点击「清除凭据」保持免口令规则模式。", false);
+    return;
+  }
+
+  const btn = document.getElementById("saveAuthBtn");
+  btn.disabled = true;
+  btn.textContent = "正在校验...";
+  setAuthFeedback("", true);
+
+  const res = await safeFetchJson("/api/auth/verify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      access_code: accessCode,
+      api_key: apiKey,
+      base_url: baseUrl,
+    }),
+  });
+
+  btn.disabled = false;
+  btn.textContent = "校验并保存凭据";
+
+  if (!res.ok || !res.data || res.data.ok === false) {
+    setAuthFeedback(res.errMsg || "凭据校验未通过，请核对后重试。", false);
+    return;
+  }
+
+  state.accessCode = accessCode;
+  state.apiKey = apiKey;
+  state.baseUrl = baseUrl;
+  localStorage.setItem("rail_access_code", accessCode);
+  localStorage.setItem("rail_api_key", apiKey);
+  localStorage.setItem("rail_base_url", baseUrl);
+
+  updateAuthUi();
+  setAuthFeedback(res.data.message || "校验通过，已解锁 AI 深度分析功能。", true);
+  showToast(res.data.message || "AI 凭据校验通过并已保存在当前浏览器本地。", "success");
+  setTimeout(() => {
+    document.getElementById("authModal").hidden = true;
+    setAuthFeedback("", true);
+  }, 500);
 });
 
 document.getElementById("clearAuthBtn").addEventListener("click", () => {
@@ -83,19 +258,64 @@ document.getElementById("clearAuthBtn").addEventListener("click", () => {
   document.getElementById("accessCodeInput").value = "";
   document.getElementById("userApiKeyInput").value = "";
   document.getElementById("userBaseUrlInput").value = "";
+  setAuthFeedback("", true);
+  updateAuthUi();
+  showToast("已清除本地保存的口令与 Key，已切回免口令规则模式。", "info");
+});
+
+// Glossary Rendering & Filter
+function renderGlossary(filterText = "") {
+  const gList = document.getElementById("glossaryList");
+  const countHint = document.getElementById("glossaryCountHint");
+  const kw = filterText.trim().toLowerCase();
+  const matched = state.glossaryEntries.filter(([term, info]) => {
+    if (!kw) return true;
+    const blob = `${term} ${info.category || ""} ${info.meaning || ""} ${info.aliases || ""}`.toLowerCase();
+    return blob.includes(kw);
+  });
+
+  countHint.textContent = `${matched.length} / ${state.glossaryEntries.length} 条`;
+  if (!matched.length) {
+    gList.innerHTML = `<div class="glossary-item"><p>未找到匹配的铁路术语词条。</p></div>`;
+    return;
+  }
+  gList.innerHTML = matched
+    .map(
+      ([term, info]) => `
+      <div class="glossary-item">
+        <div class="glossary-item-head">
+          <strong>${escapeHtml(term)}</strong>
+          <span class="badge">${escapeHtml(info.category || "铁路术语")}</span>
+        </div>
+        <p>${escapeHtml(info.meaning || "")}</p>
+      </div>`
+    )
+    .join("");
+}
+
+document.getElementById("glossarySearchInput").addEventListener("input", (e) => {
+  renderGlossary(e.target.value);
 });
 
 // Meta & Stats
 async function loadMeta() {
-  const res = await fetch("/api/meta");
-  const data = await res.json();
+  const res = await safeFetchJson("/api/meta");
+  if (!res.ok || !res.data) {
+    showToast(res.errMsg || "加载系统概览失败", "warn");
+    return;
+  }
+  const data = res.data;
   state.meta = data;
+  state.isServerless = Boolean(data.serverless);
 
-  document.getElementById("headerJobCount").textContent = `在库真实岗位 ${data.total_jobs} 条`;
+  const totalJobs = Number(data.total_jobs || 0);
+  document.getElementById("headerJobCount").textContent = `在库真实岗位 ${totalJobs} 条`;
 
   // Populate major datalist
   const dl = document.getElementById("majorOptions");
-  dl.innerHTML = (data.common_majors || []).map((m) => `<option value="${escapeHtml(m)}"></option>`).join("");
+  dl.innerHTML = (data.common_majors || [])
+    .map((m) => `<option value="${escapeHtml(m)}"></option>`)
+    .join("");
 
   // Populate category filter
   const catSel = document.getElementById("filterCategory");
@@ -103,35 +323,43 @@ async function loadMeta() {
   catSel.innerHTML =
     `<option value="全部">全部岗位类别</option>` +
     Object.keys(data.categories || {})
-      .map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)} (${data.categories[c]})</option>`)
+      .map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)} (${Number(data.categories[c] || 0)})</option>`)
       .join("");
   if (currentCat) catSel.value = currentCat;
 
-  // Render glossary
-  const gList = document.getElementById("glossaryList");
-  gList.innerHTML = Object.entries(data.glossary || {})
-    .map(
-      ([term, info]) => `
-      <div class="glossary-item">
-        <strong>${escapeHtml(term)}</strong> <span class="badge">${escapeHtml(info.category)}</span>
-        <p>${escapeHtml(info.meaning)}</p>
-      </div>`
-    )
-    .join("");
+  // Enrich region filter with railway bureaus
+  const regionSel = document.getElementById("filterRegion");
+  const currentReg = regionSel.value;
+  const baseRegions = ["华北", "华东", "华中", "华南", "东北", "西北", "西南", "全国"];
+  const bureaus = (data.railway_bureaus || []).slice(0, 18);
+  regionSel.innerHTML =
+    `<option value="全部">全部地区 / 路局</option>` +
+    baseRegions.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}地区</option>`).join("") +
+    bureaus.map((b) => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join("");
+  if (currentReg) regionSel.value = currentReg;
 
-  // Render stats cards
+  // Glossary
+  state.glossaryEntries = Object.entries(data.glossary || {});
+  renderGlossary(document.getElementById("glossarySearchInput").value);
+
+  // KPI cards
   const rczpCount = (data.sources && data.sources["中国铁路人才招聘网"]) || 0;
   const igCount = (data.sources && data.sources["国聘网"]) || 0;
   const bureauNum = Object.keys(data.bureaus || {}).length;
   document.getElementById("statsCards").innerHTML = `
-    <div class="stat-card"><div class="stat-value">${data.total_jobs}</div><div class="stat-label">累计真实结构化岗位</div></div>
+    <div class="stat-card"><div class="stat-value">${totalJobs}</div><div class="stat-label">累计真实结构化岗位</div></div>
     <div class="stat-card"><div class="stat-value">${rczpCount}</div><div class="stat-label">中国铁路人才招聘网</div></div>
     <div class="stat-card"><div class="stat-value">${igCount}</div><div class="stat-label">国聘网（中车/中铁/铁建）</div></div>
     <div class="stat-card"><div class="stat-value">${bureauNum}</div><div class="stat-label">覆盖路局与铁路集团数</div></div>
   `;
 
-  // Render category chart
-  const maxCat = Math.max(1, ...Object.values(data.categories || { a: 1 }));
+  if (data.data_updated_at) {
+    document.getElementById("dataUpdatedHint").textContent = `最近快照：${data.data_updated_at}`;
+  }
+
+  // Category chart
+  const catValues = Object.values(data.categories || {});
+  const maxCat = Math.max(1, ...(catValues.length ? catValues : [1]));
   document.getElementById("categoryChart").innerHTML = Object.entries(data.categories || {})
     .map(([name, cnt]) => {
       const pct = Math.round((cnt / maxCat) * 100);
@@ -143,7 +371,23 @@ async function loadMeta() {
     })
     .join("");
 
-  // Render sync logs
+  // Sync environment status
+  const envBadge = document.getElementById("syncEnvBadge");
+  const envDesc = document.getElementById("syncEnvDesc");
+  const syncBtn = document.getElementById("triggerSyncBtn");
+  if (state.isServerless) {
+    envBadge.textContent = "公网只读快照模式";
+    envBadge.className = "badge badge-amber";
+    syncBtn.textContent = "公网自动快照模式（每 24h 更新）";
+    envDesc.textContent = "当前为公网无状态部署环境，数据为只读快照，由 GitHub Actions 每 24 小时自动抓取并更新官方公告；本地运行 Flask 时支持口令手动触发增量同步。";
+  } else {
+    envBadge.textContent = "本地常驻模式（24h 调度）";
+    envBadge.className = "badge badge-green";
+    syncBtn.textContent = "立即刷新数据";
+    envDesc.textContent = "本地常驻运行时通过 APScheduler 每 24 小时自动增量同步；输入体验口令后也可手动触发双源刷新。";
+  }
+
+  // Sync logs
   const logs = data.sync_logs || [];
   document.getElementById("syncLogList").innerHTML = logs.length
     ? logs
@@ -151,42 +395,111 @@ async function loadMeta() {
           (l) => `
           <div class="sync-log-item">
             <div><strong>${escapeHtml(l.finished_at || l.started_at)}</strong> · <span class="badge">${escapeHtml(l.trigger_type)}</span> · <span class="badge badge-green">${escapeHtml(l.status)}</span></div>
-            <div style="margin-top:4px;color:#55667a">${escapeHtml(l.message)}</div>
+            <div class="sync-log-msg">${escapeHtml(l.message)}</div>
           </div>`
         )
         .join("")
     : `<div class="sync-log-item">暂无同步日志记录。</div>`;
 }
 
-// Resume PDF Upload
-document.getElementById("resumeFileInput").addEventListener("change", async (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  const statusEl = document.getElementById("uploadStatusText");
-  statusEl.textContent = "正在内存中解析 PDF 简历...";
+// Resume PDF Upload (with .pdf + 5MB client check, drag-drop, and clear reset)
+const MAX_RESUME_BYTES = 5 * 1024 * 1024;
+const uploadBox = document.getElementById("resumeUploadBox");
+const resumeInput = document.getElementById("resumeFileInput");
+const uploadStatusEl = document.getElementById("uploadStatusText");
+const resumeActionsRow = document.getElementById("resumeActionsRow");
+const resumeFileNameEl = document.getElementById("resumeFileName");
 
+function resetResumeState() {
+  state.resumeText = "";
+  resumeInput.value = "";
+  resumeFileNameEl.textContent = "";
+  resumeActionsRow.hidden = true;
+  uploadStatusEl.textContent = "拖拽或点击选择 .pdf 文件（≤ 5MB），自动提取专业、学历与外语";
+}
+
+document.getElementById("clearResumeBtn").addEventListener("click", () => {
+  resetResumeState();
+  showToast("已清除已上传的简历文本。", "info");
+});
+
+async function handleResumeFile(file) {
+  if (!file) return;
+  if (!file.name.toLowerCase().endsWith(".pdf")) {
+    showToast("仅支持 .pdf 格式简历文件。", "warn");
+    uploadStatusEl.textContent = "格式不支持：仅支持文字版 .pdf 文件。";
+    resumeInput.value = "";
+    return;
+  }
+  if (file.size > MAX_RESUME_BYTES) {
+    showToast("PDF 文件超过 5MB 限制，请压缩后重试。", "warn");
+    uploadStatusEl.textContent = "文件过大：请上传不超过 5MB 的 PDF 简历。";
+    resumeInput.value = "";
+    return;
+  }
+
+  uploadStatusEl.textContent = "正在内存中解析 PDF 简历，绝不写入磁盘...";
   const fd = new FormData();
   fd.append("file", file);
-  try {
-    const res = await fetch("/api/parse-resume", { method: "POST", body: fd });
-    const data = await res.json();
-    if (!data.ok) {
-      statusEl.textContent = data.message || "解析失败";
-      return;
-    }
-    state.resumeText = data.text || "";
-    statusEl.textContent = data.message;
-    const ext = data.extracted || {};
-    if (ext.major) document.getElementById("majorInput").value = ext.major;
-    if (ext.education) document.getElementById("eduSelect").value = ext.education;
-    if (ext.english) document.getElementById("englishSelect").value = ext.english;
-    const skillsBox = document.getElementById("skillsInput");
-    if (!skillsBox.value.trim()) {
-      skillsBox.value = (data.text || "").slice(0, 260);
-    }
-  } catch (err) {
-    statusEl.textContent = "上传解析出错：" + err;
+
+  const res = await safeFetchJson("/api/parse-resume", { method: "POST", body: fd });
+  if (!res.ok || !res.data) {
+    state.resumeText = "";
+    resumeActionsRow.hidden = true;
+    resumeInput.value = "";
+    uploadStatusEl.textContent = res.errMsg || "PDF 解析失败";
+    showToast(res.errMsg || "PDF 解析失败", "error");
+    return;
   }
+
+  const data = res.data;
+  if (!data.ok) {
+    state.resumeText = "";
+    resumeActionsRow.hidden = true;
+    resumeInput.value = "";
+    uploadStatusEl.textContent = data.message || "未能提取足够文字";
+    showToast(data.message || "未能提取足够文字", "warn");
+    return;
+  }
+
+  state.resumeText = data.text || "";
+  uploadStatusEl.textContent = data.message || "内存解析完成，未落盘保存。";
+  resumeFileNameEl.textContent = `已解析：${file.name}`;
+  resumeActionsRow.hidden = false;
+
+  const ext = data.extracted || {};
+  if (ext.major) document.getElementById("majorInput").value = ext.major;
+  if (ext.education && ["本科", "硕士", "博士", "大专"].includes(ext.education)) {
+    document.getElementById("eduSelect").value = ext.education;
+  }
+  if (ext.english && ["四级", "六级", "无"].includes(ext.english)) {
+    document.getElementById("englishSelect").value = ext.english;
+  }
+  const skillsBox = document.getElementById("skillsInput");
+  if (!skillsBox.value.trim() && data.text) {
+    skillsBox.value = data.text.slice(0, 260);
+  }
+  showToast("简历内存解析成功，已自动回填识别到的画像字段。", "success");
+}
+
+resumeInput.addEventListener("change", (e) => {
+  handleResumeFile(e.target.files[0]);
+});
+
+uploadBox.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  uploadBox.classList.add("drag-over");
+});
+
+uploadBox.addEventListener("dragleave", () => {
+  uploadBox.classList.remove("drag-over");
+});
+
+uploadBox.addEventListener("drop", (e) => {
+  e.preventDefault();
+  uploadBox.classList.remove("drag-over");
+  const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (file) handleResumeFile(file);
 });
 
 // Recommend
@@ -205,93 +518,166 @@ function collectProfile() {
   };
 }
 
+function renderBreakdownBars(bd = {}) {
+  const dims = [
+    { label: "专业", val: Number(bd.major || 0), max: 40 },
+    { label: "学历外语", val: Number(bd.education || 0), max: 20 },
+    { label: "路局地域", val: Number(bd.location || 0), max: 20 },
+    { label: "工作性质", val: Number(bd.work_nature || 0), max: 10 },
+    { label: "技能", val: Number(bd.skills || 0), max: 10 },
+  ];
+  return `
+    <div class="breakdown-grid">
+      ${dims
+        .map((d) => {
+          const pct = Math.max(0, Math.min(100, Math.round((d.val / d.max) * 100)));
+          return `
+            <div class="bd-item">
+              <div class="bd-head"><span>${d.label}</span><strong>${d.val}/${d.max}</strong></div>
+              <div class="bd-track"><div class="bd-fill" style="width:${pct}%"></div></div>
+            </div>`;
+        })
+        .join("")}
+    </div>`;
+}
+
+function renderRecommendPayload(data) {
+  const summaryEl = document.getElementById("recommendSummaryBody");
+  const badgeEl = document.getElementById("recommendModeBadge");
+  const evalEl = document.getElementById("recommendEvalCount");
+  const listEl = document.getElementById("recommendList");
+  const banner = document.getElementById("recommendProtectedBanner");
+  const bannerTitle = document.getElementById("recommendProtectedTitle");
+  const bannerDesc = document.getElementById("recommendProtectedDesc");
+
+  const modeMap = {
+    server_key: "DeepSeek AI 深度解读",
+    user_key: "个人 Key · AI 深度解读",
+    rule_only: "规则引擎 5 维量化匹配",
+    rule_fallback: "规则引擎解读（降级兜底）",
+  };
+  badgeEl.textContent = modeMap[data.ai_mode] || "已完成";
+  badgeEl.className = data.ai_mode === "server_key" || data.ai_mode === "user_key" ? "badge badge-green" : "badge";
+
+  if (data.protected) {
+    banner.hidden = false;
+    bannerTitle.textContent = data.auth_status === "invalid" ? "体验口令校验未通过，已回退为免费规则匹配" : "未开启 AI 深度解读，已展示免费规则量化匹配";
+    bannerDesc.textContent = [data.auth_notice, data.degradation_guidance].filter(Boolean).join(" ");
+  } else if (data.auth_notice) {
+    banner.hidden = false;
+    bannerTitle.textContent = "系统提示";
+    bannerDesc.textContent = data.auth_notice;
+  } else {
+    banner.hidden = true;
+  }
+
+  evalEl.textContent = `已评估 ${Number(data.total_evaluated || 0)} 条真实在招岗位`;
+  summaryEl.textContent = data.summary || "已完成匹配计算。";
+
+  const recs = data.recommendations || [];
+  if (!recs.length) {
+    listEl.innerHTML = `<div class="card">当前筛选条件下暂无匹配岗位，请放宽岗位方向或意向地区后重试。</div>`;
+    return;
+  }
+
+  listEl.innerHTML = recs
+    .map((item, idx) => {
+      const j = item.job || {};
+      const jobId = registerJob(j);
+      const reasonsHtml = (item.reasons || []).map((r) => `<li>${escapeHtml(r)}</li>`).join("");
+      const warnsHtml = (item.warnings || []).map((w) => `<li>${escapeHtml(w)}</li>`).join("");
+      const natTags = (j.work_nature || []).map((t) => `<span class="meta-tag">${escapeHtml(t)}</span>`).join("");
+      const safeSourceUrl = sanitizeUrl(j.source_url);
+      const safeAttachUrl = sanitizeUrl(j.attachment_url);
+      const highClass = Number(item.score || 0) >= 80 ? "score-high" : "";
+
+      return `
+        <article class="rec-card">
+          <div class="rec-top">
+            <div class="rec-title-wrap">
+              <div class="rec-rank-row">
+                <span class="rank-pill">TOP ${idx + 1}</span>
+                <h3 class="rec-title">${escapeHtml(j.job_title)}</h3>
+              </div>
+              <div class="rec-company">${escapeHtml(j.company)} · ${escapeHtml(j.category)}</div>
+            </div>
+            <div class="score-box ${highClass}">
+              <div class="score-num">${Number(item.score || 0)}</div>
+              <div class="score-label">综合匹配分</div>
+            </div>
+          </div>
+
+          <div class="meta-tags">
+            <span class="meta-tag">来源：${escapeHtml(j.source)}</span>
+            <span class="meta-tag">学历：${escapeHtml(j.education)}</span>
+            <span class="meta-tag">招录：${escapeHtml(j.headcount)}</span>
+            <span class="meta-tag">地区/站段：${escapeHtml((j.location || "").slice(0, 36))}</span>
+            ${natTags}
+          </div>
+
+          ${renderBreakdownBars(item.breakdown)}
+
+          ${reasonsHtml ? `<ul class="reason-list">${reasonsHtml}</ul>` : ""}
+          ${warnsHtml ? `<ul class="warn-list">${warnsHtml}</ul>` : ""}
+
+          <div class="rec-footer">
+            <span>发布/更新：${escapeHtml(j.publish_date || "详见公告")}</span>
+            <div class="footer-links">
+              <button class="link-btn" type="button" data-action="job-detail" data-job-id="${escapeHtml(jobId)}">查看完整要求</button>
+              ${safeSourceUrl ? `<a class="link-btn" href="${escapeHtml(safeSourceUrl)}" target="_blank" rel="noopener noreferrer">官方原文 ↗</a>` : ""}
+              ${safeAttachUrl ? `<a class="link-btn" href="${escapeHtml(safeAttachUrl)}" target="_blank" rel="noopener noreferrer">官方附表 PDF ↗</a>` : ""}
+            </div>
+          </div>
+        </article>`;
+    })
+    .join("");
+}
+
 async function runRecommend(useAi) {
   const summaryEl = document.getElementById("recommendSummaryBody");
   const badgeEl = document.getElementById("recommendModeBadge");
-  const listEl = document.getElementById("recommendList");
+  const ruleBtn = document.getElementById("btnRuleRecommend");
+  const aiBtn = document.getElementById("btnAiRecommend");
 
-  badgeEl.textContent = useAi ? "AI 深度分析中..." : "匹配计算中...";
+  ruleBtn.disabled = true;
+  aiBtn.disabled = true;
+  badgeEl.textContent = useAi ? "AI 分析中..." : "规则计算中...";
   summaryEl.textContent = useAi
-    ? "正在调用铁路推荐 Agent 结合真实岗位库生成可解释推荐报告..."
-    : "正在执行多维度量化匹配...";
+    ? "正在结合真实岗位库生成可解释 AI 推荐综述..."
+    : "正在执行 5 维量化匹配评分...";
 
-  const payload = {
-    profile: collectProfile(),
-    top_k: 8,
-    use_ai: useAi,
-    ...getAuthPayload(),
-  };
+  const res = await safeFetchJson("/api/recommend", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      profile: collectProfile(),
+      top_k: 8,
+      use_ai: useAi,
+      ...getAuthPayload(),
+    }),
+  });
 
-  try {
-    const res = await fetch("/api/recommend", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
+  ruleBtn.disabled = false;
+  aiBtn.disabled = false;
 
-    const modeMap = {
-      server_key: "DeepSeek AI 深度解读",
-      user_key: "个人 Key · AI 深度解读",
-      rule_only: "规则引擎多维量化匹配",
-      rule_fallback: "规则引擎解读（未开启 AI）",
-    };
-    badgeEl.textContent = modeMap[data.ai_mode] || "已完成";
-
-    let summaryText = data.summary || "";
-    if (data.auth_notice) {
-      summaryText = `【提示】${data.auth_notice}\n\n` + summaryText;
-    }
-    summaryEl.textContent = summaryText;
-
-    const recs = data.recommendations || [];
-    if (!recs.length) {
-      listEl.innerHTML = `<div class="card">当前筛选条件下暂无匹配岗位，请放宽岗位方向或意向地区后重试。</div>`;
+  if (!res.ok) {
+    if (res.status === 429 && res.data && res.data.fallback) {
+      renderRecommendPayload({
+        ...res.data.fallback,
+        protected: true,
+        auth_notice: res.errMsg,
+      });
+      showToast(res.errMsg, "warn");
       return;
     }
-
-    listEl.innerHTML = recs
-      .map((item) => {
-        const j = item.job;
-        const reasonsHtml = (item.reasons || []).map((r) => `<li>${escapeHtml(r)}</li>`).join("");
-        const warnsHtml = (item.warnings || []).map((w) => `<li>${escapeHtml(w)}</li>`).join("");
-        const natTags = (j.work_nature || []).map((t) => `<span class="meta-tag">${escapeHtml(t)}</span>`).join("");
-        return `
-          <article class="rec-card">
-            <div class="rec-top">
-              <div>
-                <h3 class="rec-title">${escapeHtml(j.job_title)}</h3>
-                <div class="rec-company">${escapeHtml(j.company)} · ${escapeHtml(j.category)}</div>
-              </div>
-              <div class="score-box">
-                <div class="score-num">${item.score}</div>
-                <div class="score-label">综合匹配分</div>
-              </div>
-            </div>
-            <div class="meta-tags">
-              <span class="meta-tag">来源：${escapeHtml(j.source)}</span>
-              <span class="meta-tag">学历：${escapeHtml(j.education)}</span>
-              <span class="meta-tag">招录：${escapeHtml(j.headcount)}</span>
-              <span class="meta-tag">地区/站段：${escapeHtml((j.location || "").slice(0, 32))}</span>
-              ${natTags}
-            </div>
-            ${reasonsHtml ? `<ul class="reason-list">${reasonsHtml}</ul>` : ""}
-            ${warnsHtml ? `<ul class="warn-list">${warnsHtml}</ul>` : ""}
-            <div class="rec-footer">
-              <span>发布/更新：${escapeHtml(j.publish_date)}</span>
-              <div>
-                <button class="link-btn" type="button" onclick='openJobDetail(${JSON.stringify(j).replace(/'/g, "&#39;")})'>查看完整要求</button>
-                &nbsp;·&nbsp;
-                <a class="link-btn" href="${escapeHtml(j.source_url)}" target="_blank" rel="noopener">官方原文 ↗</a>
-                ${j.attachment_url ? `&nbsp;·&nbsp;<a class="link-btn" href="${escapeHtml(j.attachment_url)}" target="_blank" rel="noopener">官方附表PDF ↗</a>` : ""}
-              </div>
-            </div>
-          </article>`;
-      })
-      .join("");
-  } catch (err) {
-    summaryEl.textContent = "匹配请求失败：" + err;
+    badgeEl.textContent = "请求受限";
+    badgeEl.className = "badge badge-amber";
+    summaryEl.textContent = res.errMsg;
+    showToast(res.errMsg, "error");
+    return;
   }
+
+  renderRecommendPayload(res.data || {});
 }
 
 document.getElementById("profileForm").addEventListener("submit", (e) => {
@@ -300,16 +686,14 @@ document.getElementById("profileForm").addEventListener("submit", (e) => {
 });
 
 document.getElementById("btnAiRecommend").addEventListener("click", () => {
-  if (!state.accessCode && !state.apiKey) {
-    document.getElementById("authModal").hidden = false;
-    return;
-  }
   runRecommend(true);
 });
 
 // Job Detail Modal
-window.openJobDetail = function (job) {
-  document.getElementById("modalJobTitle").textContent = `${job.company} · ${job.job_title}`;
+function openJobDetail(job) {
+  const safeSourceUrl = sanitizeUrl(job.source_url);
+  const safeAttachUrl = sanitizeUrl(job.attachment_url);
+  document.getElementById("modalJobTitle").textContent = `${job.company || ""} · ${job.job_title || ""}`;
   document.getElementById("modalJobBody").innerHTML = `
     <div class="meta-tags">
       <span class="badge">${escapeHtml(job.source)}</span>
@@ -317,45 +701,68 @@ window.openJobDetail = function (job) {
       <span class="badge badge-amber">招录：${escapeHtml(job.headcount)}</span>
       <span class="badge badge-green">学历：${escapeHtml(job.education)}</span>
     </div>
-    <p><strong>公告标题：</strong>${escapeHtml(job.notice_title)}</p>
+    <p><strong>公告标题：</strong>${escapeHtml(job.notice_title || "详见官方公告")}</p>
     <p><strong>外语要求：</strong>${escapeHtml(job.language_req || "详见公告")}</p>
-    <p><strong>工作地点/站段：</strong>${escapeHtml(job.location)}</p>
-    <p><strong>专业要求：</strong>${escapeHtml(job.major_req)}</p>
-    <p><strong>岗位摘要：</strong>${escapeHtml(job.description)}</p>
-    <p><strong>采集时间：</strong>${escapeHtml(job.fetched_at)}</p>
+    <p><strong>工作地点/站段：</strong>${escapeHtml(job.location || "详见公告")}</p>
+    <p><strong>专业要求：</strong>${escapeHtml(job.major_req || "详见公告")}</p>
+    <p><strong>岗位摘要：</strong>${escapeHtml(job.description || "详见官方公告")}</p>
+    <p><strong>采集时间：</strong>${escapeHtml(job.fetched_at || "-")}</p>
     <div class="form-actions">
-      <a class="btn btn-primary btn-sm" href="${escapeHtml(job.source_url)}" target="_blank" rel="noopener">打开官方原文链接</a>
-      ${job.attachment_url ? `<a class="btn btn-accent btn-sm" href="${escapeHtml(job.attachment_url)}" target="_blank" rel="noopener">下载官方附表 PDF</a>` : ""}
+      ${safeSourceUrl ? `<a class="btn btn-primary btn-sm" href="${escapeHtml(safeSourceUrl)}" target="_blank" rel="noopener noreferrer">打开官方原文链接 ↗</a>` : ""}
+      ${safeAttachUrl ? `<a class="btn btn-accent btn-sm" href="${escapeHtml(safeAttachUrl)}" target="_blank" rel="noopener noreferrer">下载官方附表 PDF ↗</a>` : ""}
     </div>
   `;
-  document.getElementById("jobDetailModal").hidden = false;
-};
+  openModal("jobDetailModal");
+}
 
 // Jobs Explorer
 async function loadJobs(page = 1) {
   state.jobsPage = page;
+  const grid = document.getElementById("jobsGrid");
+  const pag = document.getElementById("jobsPagination");
+  const countLabel = document.getElementById("jobsCountLabel");
+
+  grid.innerHTML = `<div class="card state-card"><p>正在检索真实岗位库...</p></div>`;
+
   const params = new URLSearchParams({
     q: document.getElementById("jobSearchInput").value.trim(),
     source: document.getElementById("filterSource").value,
     category: document.getElementById("filterCategory").value,
+    region: document.getElementById("filterRegion").value,
     education: document.getElementById("filterEducation").value,
     page: String(page),
     page_size: "12",
   });
-  const res = await fetch("/api/jobs?" + params.toString());
-  const data = await res.json();
 
-  document.getElementById("jobsCountLabel").textContent = `命中 ${data.total} 条真实岗位（第 ${data.page} / ${data.total_pages} 页）`;
-  const grid = document.getElementById("jobsGrid");
-  if (!data.items.length) {
-    grid.innerHTML = `<div class="card">未检索到符合条件的岗位。</div>`;
+  const res = await safeFetchJson("/api/jobs?" + params.toString());
+  if (!res.ok || !res.data) {
+    countLabel.textContent = "岗位检索失败";
+    grid.innerHTML = `
+      <div class="card state-card">
+        <p>${escapeHtml(res.errMsg || "加载岗位列表失败")}</p>
+        <button class="btn btn-primary btn-sm" id="retryJobsBtn" type="button">重新加载</button>
+      </div>`;
+    pag.innerHTML = "";
+    const retryBtn = document.getElementById("retryJobsBtn");
+    if (retryBtn) retryBtn.addEventListener("click", () => loadJobs(page));
+    return;
+  }
+
+  const data = res.data;
+  const items = data.items || [];
+  countLabel.textContent = `命中 ${Number(data.total || 0)} 条真实岗位（第 ${data.page} / ${data.total_pages} 页）`;
+
+  if (!items.length) {
+    grid.innerHTML = `<div class="card state-card"><p>未检索到符合条件的岗位，可点击「重置筛选」查看全部岗位。</p></div>`;
   } else {
-    grid.innerHTML = data.items
-      .map(
-        (j) => `
+    grid.innerHTML = items
+      .map((j) => {
+        const jobId = registerJob(j);
+        const safeSourceUrl = sanitizeUrl(j.source_url);
+        return `
         <article class="job-card">
           <div>
-            <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">
+            <div class="job-card-head">
               <h3>${escapeHtml(j.job_title)}</h3>
               <span class="badge">${escapeHtml(j.source === "中国铁路人才招聘网" ? "国铁官方" : "国聘网")}</span>
             </div>
@@ -365,27 +772,25 @@ async function loadJobs(page = 1) {
               <span class="meta-tag">${escapeHtml(j.education)}</span>
               <span class="meta-tag">${escapeHtml(j.headcount)}</span>
             </div>
-            <p class="job-snippet">地点：${escapeHtml((j.location || "").slice(0, 56))}</p>
-            <p class="job-snippet">专业：${escapeHtml((j.major_req || "").slice(0, 72))}</p>
+            <p class="job-snippet">地点：${escapeHtml((j.location || "详见公告").slice(0, 60))}</p>
+            <p class="job-snippet">专业：${escapeHtml((j.major_req || "详见公告").slice(0, 76))}</p>
           </div>
           <div class="rec-footer">
-            <span>${escapeHtml(j.publish_date)}</span>
-            <div>
-              <button class="link-btn" type="button" onclick='openJobDetail(${JSON.stringify(j).replace(/'/g, "&#39;")})'>详情</button>
-              &nbsp;·&nbsp;
-              <a class="link-btn" href="${escapeHtml(j.source_url)}" target="_blank" rel="noopener">官网 ↗</a>
+            <span>${escapeHtml(j.publish_date || "")}</span>
+            <div class="footer-links">
+              <button class="link-btn" type="button" data-action="job-detail" data-job-id="${escapeHtml(jobId)}">查看详情</button>
+              ${safeSourceUrl ? `<a class="link-btn" href="${escapeHtml(safeSourceUrl)}" target="_blank" rel="noopener noreferrer">官网 ↗</a>` : ""}
             </div>
           </div>
-        </article>`
-      )
+        </article>`;
+      })
       .join("");
   }
 
-  const pag = document.getElementById("jobsPagination");
   pag.innerHTML = `
-    <button class="btn btn-outline btn-sm" type="button" ${data.page <= 1 ? "disabled" : ""} id="prevPageBtn">上一页</button>
-    <span class="hint">${data.page} / ${data.total_pages}</span>
-    <button class="btn btn-outline btn-sm" type="button" ${data.page >= data.total_pages ? "disabled" : ""} id="nextPageBtn">下一页</button>
+    <button class="btn btn-outline-dark btn-sm" type="button" ${data.page <= 1 ? "disabled" : ""} id="prevPageBtn">上一页</button>
+    <span class="hint">第 ${data.page} / ${data.total_pages} 页</span>
+    <button class="btn btn-outline-dark btn-sm" type="button" ${data.page >= data.total_pages ? "disabled" : ""} id="nextPageBtn">下一页</button>
   `;
   const prevBtn = document.getElementById("prevPageBtn");
   const nextBtn = document.getElementById("nextPageBtn");
@@ -397,12 +802,23 @@ document.getElementById("jobSearchBtn").addEventListener("click", () => loadJobs
 document.getElementById("jobSearchInput").addEventListener("keydown", (e) => {
   if (e.key === "Enter") loadJobs(1);
 });
-["filterSource", "filterCategory", "filterEducation"].forEach((id) => {
+
+document.getElementById("resetJobsFilterBtn").addEventListener("click", () => {
+  document.getElementById("jobSearchInput").value = "";
+  document.getElementById("filterSource").value = "全部";
+  document.getElementById("filterCategory").value = "全部";
+  document.getElementById("filterRegion").value = "全部";
+  document.getElementById("filterEducation").value = "全部";
+  loadJobs(1);
+});
+
+["filterSource", "filterCategory", "filterRegion", "filterEducation"].forEach((id) => {
   document.getElementById(id).addEventListener("change", () => loadJobs(1));
 });
+
 document.querySelectorAll(".quick-tags .chip").forEach((c) => {
   c.addEventListener("click", () => {
-    document.getElementById("jobSearchInput").value = c.dataset.q;
+    document.getElementById("jobSearchInput").value = c.dataset.q || "";
     loadJobs(1);
   });
 });
@@ -412,58 +828,89 @@ function appendChatMessage(role, text, sources = []) {
   const box = document.getElementById("chatHistory");
   const div = document.createElement("div");
   div.className = "chat-msg " + role;
+
   let srcHtml = "";
   if (sources && sources.length) {
     srcHtml =
       `<div class="chat-sources"><strong>引用真实岗位证据：</strong>` +
       sources
         .slice(0, 4)
-        .map(
-          (s) =>
-            `<div>• <a class="link-btn" href="${escapeHtml(s.source_url)}" target="_blank" rel="noopener">${escapeHtml(s.company)} - ${escapeHtml(s.job_title)}</a>（${escapeHtml(s.education)} / ${escapeHtml(s.headcount)}）</div>`
-        )
+        .map((s) => {
+          const safeUrl = sanitizeUrl(s.source_url);
+          const title = `${escapeHtml(s.company)} - ${escapeHtml(s.job_title)}`;
+          const linkPart = safeUrl
+            ? `<a class="link-btn" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${title} ↗</a>`
+            : `<span>${title}</span>`;
+          return `<div class="chat-source-card">${linkPart}（${escapeHtml(s.education)} / ${escapeHtml(s.headcount)}）</div>`;
+        })
         .join("") +
       `</div>`;
   }
+
   div.innerHTML = `<div class="chat-bubble">${escapeHtml(text)}${srcHtml}</div>`;
   box.appendChild(div);
   box.scrollTop = box.scrollHeight;
 }
 
 async function sendQuestion(q) {
-  if (!q.trim()) return;
-  appendChatMessage("user", q);
+  const question = (q || "").trim();
+  if (!question) return;
+  appendChatMessage("user", question);
+
   const btn = document.getElementById("qaSubmitBtn");
+  const input = document.getElementById("qaInput");
+  const qaBanner = document.getElementById("qaProtectedBanner");
+  const qaTitle = document.getElementById("qaProtectedTitle");
+  const qaDesc = document.getElementById("qaProtectedDesc");
+
   btn.disabled = true;
-  btn.textContent = "检索中...";
-  try {
-    const res = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        question: q,
-        use_ai: Boolean(state.accessCode || state.apiKey),
-        ...getAuthPayload(),
-      }),
-    });
-    const data = await res.json();
-    let ans = data.answer || "暂无回答";
-    if (data.auth_notice) {
-      ans = `【提示】${data.auth_notice}\n\n` + ans;
+  input.disabled = true;
+  btn.textContent = "检索解答中...";
+
+  const res = await safeFetchJson("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      question,
+      use_ai: hasAiCredentials(),
+      ...getAuthPayload(),
+    }),
+  });
+
+  btn.disabled = false;
+  input.disabled = false;
+  btn.textContent = "发送提问";
+
+  if (!res.ok) {
+    if (res.status === 429 && res.data && res.data.fallback) {
+      appendChatMessage("bot", `【限流提示】${res.errMsg}\n\n${res.data.fallback.answer || ""}`, res.data.fallback.sources || []);
+      showToast(res.errMsg, "warn");
+      return;
     }
-    appendChatMessage("bot", ans, data.sources || []);
-  } catch (err) {
-    appendChatMessage("bot", "请求失败：" + err);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "提问";
+    appendChatMessage("bot", res.errMsg || "问答请求失败，请稍后重试。");
+    showToast(res.errMsg || "问答请求失败", "error");
+    return;
   }
+
+  const data = res.data || {};
+  if (data.protected) {
+    qaBanner.hidden = false;
+    qaTitle.textContent = data.auth_status === "invalid" ? "体验口令校验未通过，已回退为知识库检索" : "当前处于知识库规则问答模式";
+    qaDesc.textContent = [data.auth_notice, data.degradation_guidance].filter(Boolean).join(" ");
+  }
+
+  let ans = data.answer || "暂无回答";
+  if (data.auth_notice && !data.protected) {
+    ans = `【提示】${data.auth_notice}\n\n` + ans;
+  }
+  appendChatMessage("bot", ans, data.sources || []);
 }
 
 document.getElementById("qaForm").addEventListener("submit", (e) => {
   e.preventDefault();
   const input = document.getElementById("qaInput");
   const q = input.value.trim();
+  if (!q) return;
   input.value = "";
   sendQuestion(q);
 });
@@ -474,26 +921,40 @@ document.querySelectorAll(".qa-sample").forEach((btn) => {
 
 // Manual sync trigger
 document.getElementById("triggerSyncBtn").addEventListener("click", async () => {
-  if (!state.accessCode) {
-    document.getElementById("authModal").hidden = false;
+  if (state.isServerless) {
+    showToast("当前为公网只读快照模式，数据由 GitHub Actions 每 24 小时自动更新。", "info");
     return;
   }
-  const res = await fetch("/api/sync/trigger", {
+  if (!state.accessCode) {
+    openModal("authModal");
+    showToast("请先输入并校验体验口令后再触发本地数据同步。", "warn");
+    return;
+  }
+  const btn = document.getElementById("triggerSyncBtn");
+  btn.disabled = true;
+  const res = await safeFetchJson("/api/sync/trigger", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ access_code: state.accessCode }),
   });
-  const data = await res.json();
-  alert(data.message || "已提交同步请求");
-  setTimeout(() => {
-    loadMeta();
-    loadJobs(1);
-  }, 5000);
+  btn.disabled = false;
+
+  if (!res.ok) {
+    showToast(res.errMsg || "同步请求失败", "error");
+    return;
+  }
+  const data = res.data || {};
+  showToast(data.message || "已处理同步请求", data.ok ? "success" : "info");
+  if (data.ok) {
+    setTimeout(() => {
+      loadMeta();
+      loadJobs(1);
+    }, 5000);
+  }
 });
 
 // Init
 (async function init() {
-  await loadMeta();
-  await loadJobs(1);
-  await runRecommend(false);
+  updateAuthUi();
+  await Promise.all([loadMeta(), loadJobs(1), runRecommend(false)]);
 })();
