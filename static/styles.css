@@ -1807,3 +1807,170 @@ body {
   color: #18e0b8;
   background: rgba(24, 224, 184, 0.12);
 }
+
+/* =====================================================================
+ * 常驻随行 AI 就业参谋浮窗（右下角悬浮球 + 精致抽屉，双端零溢出）
+ * ===================================================================== */
+.ai-fab {
+  position: fixed;
+  right: 20px;
+  bottom: 22px;
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: linear-gradient(135deg, #0c2f60 0%, #1a56a4 100%);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(12, 47, 96, 0.28);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.ai-fab:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px rgba(12, 47, 96, 0.36);
+}
+
+.ai-fab-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.25);
+}
+
+.ai-float-panel {
+  position: fixed;
+  right: 20px;
+  bottom: 76px;
+  z-index: 46;
+  width: min(420px, calc(100vw - 24px));
+  max-height: min(600px, calc(100vh - 110px));
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  box-shadow: 0 18px 48px rgba(12, 32, 64, 0.22);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ai-float-panel[hidden] {
+  display: none !important;
+}
+
+.ai-float-head {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ai-float-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ai-float-title strong {
+  font-size: 14.5px;
+  color: var(--rail-navy);
+  white-space: nowrap;
+}
+
+.ai-float-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ai-float-chips {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  white-space: nowrap;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ai-float-chips .chip {
+  flex-shrink: 0;
+  font-size: 11.5px;
+  padding: 4px 10px;
+}
+
+.ai-float-messages {
+  padding: 12px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 240px;
+  max-height: 390px;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ai-float-form {
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  gap: 8px;
+}
+
+.ai-float-form input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-family: inherit;
+  background: var(--surface);
+  color: var(--text);
+}
+
+[data-theme="dark"] .ai-fab {
+  background: linear-gradient(135deg, #0e7c66 0%, #14b898 100%);
+  color: #04131c;
+  border-color: rgba(24, 224, 184, 0.5);
+  box-shadow: 0 8px 26px rgba(24, 224, 184, 0.25);
+}
+
+[data-theme="dark"] .ai-fab-dot {
+  background: #04131c;
+  box-shadow: 0 0 0 3px rgba(4, 19, 28, 0.22);
+}
+
+[data-theme="dark"] .ai-float-panel {
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.55);
+}
+
+[data-theme="dark"] .ai-float-form input {
+  background: #091526;
+}
+
+@media (max-width: 560px) {
+  .ai-fab {
+    right: 12px;
+    bottom: 14px;
+    padding: 9px 14px;
+    font-size: 13px;
+  }
+  .ai-float-panel {
+    right: 12px;
+    bottom: 62px;
+  }
+}

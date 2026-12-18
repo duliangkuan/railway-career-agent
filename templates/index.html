@@ -399,6 +399,46 @@
     </div>
   </div>
 
+  <!-- 常驻随行 AI 就业参谋浮窗（参考概率论复习浮窗交互） -->
+  <button class="ai-fab" id="aiFloatFab" type="button" aria-expanded="false" aria-controls="aiFloatPanel" title="唤起随行 AI 就业参谋">
+    <span class="ai-fab-dot" aria-hidden="true"></span>
+    <span class="ai-fab-text">AI 就业参谋</span>
+  </button>
+
+  <aside class="ai-float-panel" id="aiFloatPanel" role="complementary" aria-label="随行 AI 就业参谋" hidden>
+    <div class="ai-float-head">
+      <div class="ai-float-title">
+        <strong>铁轨智荐 · AI 就业参谋</strong>
+        <span class="badge" id="aiFloatBadge">在线就绪</span>
+      </div>
+      <div class="ai-float-head-actions">
+        <button class="btn btn-ghost btn-xs" type="button" data-open-auth="1">Key设置</button>
+        <button class="modal-close" id="closeAiFloatBtn" type="button" aria-label="收起浮窗">×</button>
+      </div>
+    </div>
+
+    <div class="ai-float-chips">
+      <button class="chip float-qa-sample" type="button">车辆工程进铁路局首选什么岗？</button>
+      <button class="chip float-qa-sample" type="button">动车组机械师和机务乘务区别？</button>
+      <button class="chip float-qa-sample" type="button">铁路局基层站段 vs 中车研发怎么选？</button>
+    </div>
+
+    <div class="ai-float-messages" id="aiFloatHistory">
+      <div class="chat-msg bot">
+        <div class="chat-bubble">
+          <div class="md-content">
+            <p class="md-p">你好！我是常驻随行 <strong>AI 就业参谋</strong>。浏览岗位时可随时点卡片上的「<strong>问 AI</strong>」，或直接在下方输入专业、路局、工种疑问。</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <form class="ai-float-form" id="aiFloatForm">
+      <input type="text" id="aiFloatInput" maxlength="500" placeholder="问专业对口、路局站段、体检与倒班..." required />
+      <button class="btn btn-primary btn-sm" id="aiFloatSubmitBtn" type="submit">发送</button>
+    </form>
+  </aside>
+
   <div class="toast-container" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
 
   <footer class="footer">

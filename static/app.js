@@ -460,6 +460,16 @@ document.addEventListener("click", (e) => {
   if (jobTrigger) {
     const job = state.jobRegistry.get(jobTrigger.dataset.jobId);
     if (job) openJobDetail(job);
+    return;
+  }
+  const askJobTrigger = e.target.closest('[data-action="ask-ai-job"]');
+  if (askJobTrigger) {
+    const job = state.jobRegistry.get(askJobTrigger.dataset.jobId);
+    if (job) {
+      openAiFloatAndAsk(
+        `请帮我解读「${job.company}」的「${job.job_title}」（学历：${job.education}，招录：${job.headcount}）：主要工作内容是什么？车辆/机械等相关专业匹配度如何？需要注意哪些倒班或现场条件？`
+      );
+    }
   }
 });
 
@@ -907,6 +917,7 @@ function renderRecommendPayload(data) {
           <div class="rec-footer">
             <span>发布/更新：${escapeHtml(j.publish_date || "详见公告")}</span>
             <div class="footer-links">
+              <button class="link-btn" type="button" data-action="ask-ai-job" data-job-id="${escapeHtml(jobId)}">问 AI 参谋</button>
               <button class="link-btn" type="button" data-action="job-detail" data-job-id="${escapeHtml(jobId)}">查看完整要求</button>
               ${safeSourceUrl ? `<a class="link-btn" href="${escapeHtml(safeSourceUrl)}" target="_blank" rel="noopener noreferrer">官方原文 ↗</a>` : ""}
               ${safeAttachUrl ? `<a class="link-btn" href="${escapeHtml(safeAttachUrl)}" target="_blank" rel="noopener noreferrer">官方附表 PDF ↗</a>` : ""}
@@ -1066,6 +1077,7 @@ async function loadJobs(page = 1) {
           <div class="rec-footer">
             <span>${escapeHtml(j.publish_date || "")}</span>
             <div class="footer-links">
+              <button class="link-btn" type="button" data-action="ask-ai-job" data-job-id="${escapeHtml(jobId)}">问 AI</button>
               <button class="link-btn" type="button" data-action="job-detail" data-job-id="${escapeHtml(jobId)}">查看详情</button>
               ${safeSourceUrl ? `<a class="link-btn" href="${escapeHtml(safeSourceUrl)}" target="_blank" rel="noopener noreferrer">官网 ↗</a>` : ""}
             </div>
@@ -1210,6 +1222,127 @@ document.getElementById("qaForm").addEventListener("submit", (e) => {
 
 document.querySelectorAll(".qa-sample").forEach((btn) => {
   btn.addEventListener("click", () => sendQuestion(btn.textContent));
+});
+
+// Floating Companion AI Drawer (随行 AI 就业参谋浮窗)
+const aiFloatFab = document.getElementById("aiFloatFab");
+const aiFloatPanel = document.getElementById("aiFloatPanel");
+const closeAiFloatBtn = document.getElementById("closeAiFloatBtn");
+
+function toggleAiFloat(forceOpen) {
+  if (!aiFloatPanel || !aiFloatFab) return;
+  const willOpen = typeof forceOpen === "boolean" ? forceOpen : aiFloatPanel.hidden;
+  aiFloatPanel.hidden = !willOpen;
+  aiFloatFab.setAttribute("aria-expanded", willOpen ? "true" : "false");
+  if (willOpen) {
+    const inp = document.getElementById("aiFloatInput");
+    if (inp) inp.focus();
+  }
+}
+
+if (aiFloatFab) aiFloatFab.addEventListener("click", () => toggleAiFloat());
+if (closeAiFloatBtn) closeAiFloatBtn.addEventListener("click", () => toggleAiFloat(false));
+
+function appendFloatMessage(role, text, sources = []) {
+  const box = document.getElementById("aiFloatHistory");
+  if (!box) return;
+  const div = document.createElement("div");
+  div.className = "chat-msg " + role;
+  let srcHtml = "";
+  if (sources && sources.length) {
+    srcHtml =
+      `<div class="chat-sources"><strong>引用在招岗位：</strong>` +
+      sources
+        .slice(0, 3)
+        .map((s) => {
+          const safeUrl = sanitizeUrl(s.source_url);
+          const title = `${escapeHtml(s.company)} · ${escapeHtml(s.job_title)}`;
+          return safeUrl
+            ? `<div class="chat-source-card"><a class="link-btn" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${title} ↗</a></div>`
+            : `<div class="chat-source-card"><span>${title}</span></div>`;
+        })
+        .join("") +
+      `</div>`;
+  }
+  const bodyHtml =
+    role === "bot"
+      ? `<div class="md-content">${renderMarkdown(text)}</div>`
+      : escapeHtml(text);
+  div.innerHTML = `<div class="chat-bubble">${bodyHtml}${srcHtml}</div>`;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+async function sendFloatQuestion(q) {
+  const question = (q || "").trim();
+  if (!question) return;
+  toggleAiFloat(true);
+  appendFloatMessage("user", question);
+
+  const btn = document.getElementById("aiFloatSubmitBtn");
+  const input = document.getElementById("aiFloatInput");
+  const badge = document.getElementById("aiFloatBadge");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "思考中...";
+  }
+  if (input) input.disabled = true;
+  if (badge) badge.textContent = "检索推理中...";
+
+  const res = await safeFetchJson("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      question,
+      use_ai: true,
+      ...getAuthPayload(),
+    }),
+  });
+
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = "发送";
+  }
+  if (input) input.disabled = false;
+
+  if (!res.ok || !res.data) {
+    if (badge) badge.textContent = "请求受限";
+    appendFloatMessage("bot", res.errMsg || "问答请求失败，请稍后重试。");
+    return;
+  }
+
+  const data = res.data;
+  if (badge) {
+    badge.textContent =
+      data.ai_mode === "server_key" || data.ai_mode === "user_key"
+        ? "大模型 AI 回答"
+        : "知识库检索";
+  }
+  let ans = data.answer || "暂无回答";
+  if (data.auth_notice && !data.protected && data.ai_mode === "rule_only") {
+    ans += `\n\n> ${data.auth_notice}`;
+  }
+  appendFloatMessage("bot", ans, data.sources || []);
+}
+
+function openAiFloatAndAsk(question) {
+  sendFloatQuestion(question);
+}
+
+const aiFloatForm = document.getElementById("aiFloatForm");
+if (aiFloatForm) {
+  aiFloatForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const input = document.getElementById("aiFloatInput");
+    const q = input.value.trim();
+    if (!q) return;
+    input.value = "";
+    sendFloatQuestion(q);
+  });
+}
+
+document.querySelectorAll(".float-qa-sample").forEach((btn) => {
+  btn.addEventListener("click", () => sendFloatQuestion(btn.textContent));
 });
 
 // Manual sync trigger
