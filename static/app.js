@@ -205,12 +205,31 @@ function showToast(message, type = "info", durationMs = 3600) {
   }, durationMs);
 }
 
-const API_BASE =
-  window.RAIL_API_BASE ||
-  (window.location.hostname.endsWith(".qoder.zone") ? "https://rail.dufengyun.xyz" : "");
+const IS_QODER_SITE = window.location.hostname.endsWith(".qoder.zone");
 
 function apiUrl(path) {
-  return API_BASE ? `${API_BASE}${path}` : path;
+  if (window.RAIL_API_BASE) {
+    return `${window.RAIL_API_BASE}${path}`;
+  }
+  if (!IS_QODER_SITE || typeof path !== "string" || !path.startsWith("/api/")) {
+    return path;
+  }
+  const qIdx = path.indexOf("?");
+  const pathname = qIdx >= 0 ? path.slice(0, qIdx) : path;
+  const search = qIdx >= 0 ? path.slice(qIdx + 1) : "";
+  const actionMap = {
+    "/api/health": "health",
+    "/api/meta": "meta",
+    "/api/jobs": "jobs",
+    "/api/parse-resume": "parse-resume",
+    "/api/recommend": "recommend",
+    "/api/chat": "chat",
+    "/api/auth/verify": "auth-verify",
+    "/api/sync/trigger": "sync-trigger",
+  };
+  const action = actionMap[pathname];
+  if (!action) return path;
+  return `/functions/v1/app?action=${action}${search ? `&${search}` : ""}`;
 }
 
 async function safeFetchJson(url, options = {}) {

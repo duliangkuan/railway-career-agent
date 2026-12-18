@@ -11,5 +11,6 @@ data/*.db-journal
 .DS_Store
 *.log
 qoder_dist/
+qoder_functions/jobs_data.ts
 *.qoder.site
 .sites/
