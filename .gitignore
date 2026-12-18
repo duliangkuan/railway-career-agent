@@ -10,3 +10,6 @@ data/*.db-journal
 .pytest_cache/
 .DS_Store
 *.log
+qoder_dist/
+*.qoder.site
+.sites/

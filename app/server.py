@@ -467,8 +467,40 @@ def _match_education_filter(filter_val: str, job_edu: str) -> bool:
     return filter_val in edu
 
 
+def _allowed_cors_origin(origin: str) -> bool:
+    o = (origin or "").strip().lower()
+    if not o:
+        return False
+    if o == "https://rail.dufengyun.xyz":
+        return True
+    if o.startswith("https://") and o.endswith(".qoder.zone") and "/" not in o[8:]:
+        return True
+    return False
+
+
+@app.before_request
+def handle_cors_preflight():
+    if request.method == "OPTIONS" and request.path.startswith("/api/"):
+        origin = request.headers.get("Origin", "")
+        if _allowed_cors_origin(origin):
+            resp = app.make_response(("", 204))
+            resp.headers["Access-Control-Allow-Origin"] = origin
+            resp.headers["Vary"] = "Origin"
+            resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+            resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
+            resp.headers["Access-Control-Max-Age"] = "600"
+            return resp
+    return None
+
+
 @app.after_request
 def apply_security_and_rate_headers(response):
+    origin = request.headers.get("Origin", "")
+    if request.path.startswith("/api/") and _allowed_cors_origin(origin):
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Vary"] = "Origin"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"

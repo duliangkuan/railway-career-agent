@@ -205,9 +205,18 @@ function showToast(message, type = "info", durationMs = 3600) {
   }, durationMs);
 }
 
+const API_BASE =
+  window.RAIL_API_BASE ||
+  (window.location.hostname.endsWith(".qoder.zone") ? "https://rail.dufengyun.xyz" : "");
+
+function apiUrl(path) {
+  return API_BASE ? `${API_BASE}${path}` : path;
+}
+
 async function safeFetchJson(url, options = {}) {
+  const targetUrl = typeof url === "string" && url.startsWith("/api/") ? apiUrl(url) : url;
   try {
-    const res = await fetch(url, options);
+    const res = await fetch(targetUrl, options);
     let data = null;
     try {
       data = await res.json();
