@@ -603,13 +603,38 @@ async function loadMeta() {
   updateAuthUi();
 
   const totalJobs = Number(data.total_jobs || 0);
-  document.getElementById("headerJobCount").textContent = `在库真实岗位 ${totalJobs} 条`;
+  document.getElementById("headerJobCount").textContent = `在库有效岗位 ${totalJobs} 条`;
 
   // Populate major datalist
   const dl = document.getElementById("majorOptions");
   dl.innerHTML = (data.common_majors || [])
     .map((m) => `<option value="${escapeHtml(m)}"></option>`)
     .join("");
+
+  // Populate org_type filter dynamically with live counts
+  const orgSel = document.getElementById("filterOrgType");
+  if (orgSel && data.org_types) {
+    const currentOrg = orgSel.value;
+    const orderedTypes = data.org_type_list || ["国铁铁路局", "央国企", "事业单位/科研院所", "公务员/选调生", "私企/民企"];
+    orgSel.innerHTML =
+      `<option value="全部">全部单位性质 (${totalJobs})</option>` +
+      orderedTypes
+        .map((ot) => `<option value="${escapeHtml(ot)}">${escapeHtml(ot)} (${Number(data.org_types[ot] || 0)})</option>`)
+        .join("");
+    if (currentOrg) orgSel.value = currentOrg;
+  }
+
+  // Populate source filter dynamically with live counts
+  const srcSel = document.getElementById("filterSource");
+  if (srcSel && data.sources) {
+    const currentSrc = srcSel.value;
+    srcSel.innerHTML =
+      `<option value="全部">全部五大权威来源</option>` +
+      Object.entries(data.sources)
+        .map(([s, cnt]) => `<option value="${escapeHtml(s)}">${escapeHtml(s)} (${Number(cnt || 0)})</option>`)
+        .join("");
+    if (currentSrc) srcSel.value = currentSrc;
+  }
 
   // Populate category filter
   const catSel = document.getElementById("filterCategory");
@@ -636,15 +661,20 @@ async function loadMeta() {
   state.glossaryEntries = Object.entries(data.glossary || {});
   renderGlossary(document.getElementById("glossarySearchInput").value);
 
-  // KPI cards
-  const rczpCount = (data.sources && data.sources["中国铁路人才招聘网"]) || 0;
-  const igCount = (data.sources && data.sources["国聘网"]) || 0;
-  const bureauNum = Object.keys(data.bureaus || {}).length;
+  // KPI cards (展示全库有效在招总数 + 五大就业去向实时在招分布)
+  const otMap = data.org_types || {};
+  const railCnt = otMap["国铁铁路局"] || 0;
+  const soeCnt = otMap["央国企"] || 0;
+  const instCnt = otMap["事业单位/科研院所"] || 0;
+  const govCnt = otMap["公务员/选调生"] || 0;
+  const privCnt = otMap["私企/民企"] || 0;
   document.getElementById("statsCards").innerHTML = `
-    <div class="stat-card"><div class="stat-value">${totalJobs}</div><div class="stat-label">累计真实结构化岗位</div></div>
-    <div class="stat-card"><div class="stat-value">${rczpCount}</div><div class="stat-label">中国铁路人才招聘网</div></div>
-    <div class="stat-card"><div class="stat-value">${igCount}</div><div class="stat-label">国聘网（中车/中铁/铁建）</div></div>
-    <div class="stat-card"><div class="stat-value">${bureauNum}</div><div class="stat-label">覆盖路局与铁路集团数</div></div>
+    <div class="stat-card"><div class="stat-value">${totalJobs}</div><div class="stat-label">当前有效在招总岗位（5大源）</div></div>
+    <div class="stat-card"><div class="stat-value">${railCnt}</div><div class="stat-label">国铁 18 个铁路局</div></div>
+    <div class="stat-card"><div class="stat-value">${soeCnt}</div><div class="stat-label">央国企（中车/中铁/铁建/交投）</div></div>
+    <div class="stat-card"><div class="stat-value">${instCnt}</div><div class="stat-label">事业单位 / 科研院所</div></div>
+    <div class="stat-card"><div class="stat-value">${govCnt}</div><div class="stat-label">公务员 / 选调生招考</div></div>
+    <div class="stat-card"><div class="stat-value">${privCnt}</div><div class="stat-label">优质私企 / 民企直招</div></div>
   `;
 
   if (data.data_updated_at) {
@@ -670,15 +700,15 @@ async function loadMeta() {
   const envDesc = document.getElementById("syncEnvDesc");
   const syncBtn = document.getElementById("triggerSyncBtn");
   if (state.isServerless) {
-    envBadge.textContent = "公网只读快照模式";
+    envBadge.textContent = "云端 24h 自动刷新模式";
     envBadge.className = "badge badge-amber";
-    syncBtn.textContent = "公网自动快照模式（每 24h 更新）";
-    envDesc.textContent = "当前为公网无状态部署环境，数据为只读快照，由 GitHub Actions 每 24 小时自动抓取并更新官方公告；本地运行 Flask 时支持口令手动触发增量同步。";
+    syncBtn.textContent = "云端每 24h 自动同步 & 清退过期";
+    envDesc.textContent = "当前为云端托管环境，由定时任务每 24 小时自动抓取五大权威源最新在招岗位，并自动剔除已过报名截止日期的失效岗位；本地运行支持口令一键即时触发爬虫。";
   } else {
     envBadge.textContent = "本地常驻模式（24h 调度）";
     envBadge.className = "badge badge-green";
-    syncBtn.textContent = "立即刷新数据";
-    envDesc.textContent = "本地常驻运行时通过 APScheduler 每 24 小时自动增量同步；输入体验口令后也可手动触发双源刷新。";
+    syncBtn.textContent = "立即刷新五源数据";
+    envDesc.textContent = "本地常驻运行时通过 APScheduler 每 24 小时自动增量同步五大权威数据源并清退过期失效岗位；输入体验口令后也可手动实时触发。";
   }
 
   // Sync logs
@@ -902,10 +932,12 @@ function renderRecommendPayload(data) {
           </div>
 
           <div class="meta-tags">
+            ${j.org_type ? `<span class="meta-tag"><strong>${escapeHtml(j.org_type)}</strong></span>` : ""}
             <span class="meta-tag">来源：${escapeHtml(j.source)}</span>
             <span class="meta-tag">学历：${escapeHtml(j.education)}</span>
             <span class="meta-tag">招录：${escapeHtml(j.headcount)}</span>
             <span class="meta-tag">地区/站段：${escapeHtml((j.location || "").slice(0, 36))}</span>
+            ${j.deadline ? `<span class="meta-tag">截止：${escapeHtml(j.deadline)}</span>` : ""}
             ${natTags}
           </div>
 
@@ -994,10 +1026,12 @@ function openJobDetail(job) {
   document.getElementById("modalJobTitle").textContent = `${job.company || ""} · ${job.job_title || ""}`;
   document.getElementById("modalJobBody").innerHTML = `
     <div class="meta-tags">
+      ${job.org_type ? `<span class="badge badge-green">${escapeHtml(job.org_type)}</span>` : ""}
       <span class="badge">${escapeHtml(job.source)}</span>
       <span class="badge">${escapeHtml(job.category)}</span>
       <span class="badge badge-amber">招录：${escapeHtml(job.headcount)}</span>
-      <span class="badge badge-green">学历：${escapeHtml(job.education)}</span>
+      <span class="badge">学历：${escapeHtml(job.education)}</span>
+      ${job.deadline ? `<span class="badge badge-amber">报名截止：${escapeHtml(job.deadline)}</span>` : ""}
     </div>
     ${radarHtml}
     <p><strong>公告标题：</strong>${escapeHtml(job.notice_title || "详见官方公告")}</p>
@@ -1023,9 +1057,11 @@ async function loadJobs(page = 1) {
 
   grid.innerHTML = `<div class="card state-card"><p>正在检索真实岗位库...</p></div>`;
 
+  const orgEl = document.getElementById("filterOrgType");
   const params = new URLSearchParams({
     q: document.getElementById("jobSearchInput").value.trim(),
     source: document.getElementById("filterSource").value,
+    org_type: orgEl ? orgEl.value : "全部",
     category: document.getElementById("filterCategory").value,
     region: document.getElementById("filterRegion").value,
     education: document.getElementById("filterEducation").value,
@@ -1058,18 +1094,27 @@ async function loadJobs(page = 1) {
       .map((j) => {
         const jobId = registerJob(j);
         const safeSourceUrl = sanitizeUrl(j.source_url);
+        const sourceShortMap = {
+          "中国铁路人才招聘网": "国铁官方",
+          "国聘网": "国聘网",
+          "教育部24365就业平台": "教育部24365",
+          "高校选调与行业校招网": "选调/校招网",
+          "名企官网直招": "名企直招",
+        };
+        const badgeLabel = j.org_type || sourceShortMap[j.source] || j.source;
         return `
         <article class="job-card">
           <div>
             <div class="job-card-head">
               <h3>${escapeHtml(j.job_title)}</h3>
-              <span class="badge">${escapeHtml(j.source === "中国铁路人才招聘网" ? "国铁官方" : "国聘网")}</span>
+              <span class="badge">${escapeHtml(badgeLabel)}</span>
             </div>
-            <div class="rec-company">${escapeHtml(j.company)}</div>
+            <div class="rec-company">${escapeHtml(j.company)} · <span class="hint">${escapeHtml(sourceShortMap[j.source] || j.source)}</span></div>
             <div class="meta-tags">
               <span class="meta-tag">${escapeHtml(j.category)}</span>
               <span class="meta-tag">${escapeHtml(j.education)}</span>
               <span class="meta-tag">${escapeHtml(j.headcount)}</span>
+              ${j.deadline ? `<span class="meta-tag">截止 ${escapeHtml(j.deadline)}</span>` : ""}
             </div>
             <p class="job-snippet">地点：${escapeHtml((j.location || "详见公告").slice(0, 60))}</p>
             <p class="job-snippet">专业：${escapeHtml((j.major_req || "详见公告").slice(0, 76))}</p>
@@ -1105,6 +1150,8 @@ document.getElementById("jobSearchInput").addEventListener("keydown", (e) => {
 
 document.getElementById("resetJobsFilterBtn").addEventListener("click", () => {
   document.getElementById("jobSearchInput").value = "";
+  const orgEl = document.getElementById("filterOrgType");
+  if (orgEl) orgEl.value = "全部";
   document.getElementById("filterSource").value = "全部";
   document.getElementById("filterCategory").value = "全部";
   document.getElementById("filterRegion").value = "全部";
@@ -1112,8 +1159,9 @@ document.getElementById("resetJobsFilterBtn").addEventListener("click", () => {
   loadJobs(1);
 });
 
-["filterSource", "filterCategory", "filterRegion", "filterEducation"].forEach((id) => {
-  document.getElementById(id).addEventListener("change", () => loadJobs(1));
+["filterOrgType", "filterSource", "filterCategory", "filterRegion", "filterEducation"].forEach((id) => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener("change", () => loadJobs(1));
 });
 
 document.querySelectorAll(".quick-tags .chip").forEach((c) => {

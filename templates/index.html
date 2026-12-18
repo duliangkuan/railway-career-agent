@@ -24,7 +24,7 @@
       </div>
 
       <div class="topbar-actions">
-        <span class="status-pill" id="headerJobCount">在库真实岗位 269 条</span>
+        <span class="status-pill" id="headerJobCount">在库有效岗位 983 条</span>
         <button class="btn btn-theme-toggle btn-sm" id="themeToggleBtn" type="button" title="切换复兴号瓷白 / CTC 调度暗色大屏">
           <span class="theme-icon" id="themeToggleIcon" aria-hidden="true">☀</span>
           <span id="themeToggleLabel">瓷白 / CTC暗屏</span>
@@ -120,11 +120,14 @@
                 </select>
               </div>
               <div class="form-row">
-                <label for="sectorSelect">意向单位类型</label>
+                <label for="sectorSelect">意向单位性质</label>
                 <select id="sectorSelect">
-                  <option value="不限" selected>全部（路局 + 中车/中铁）</option>
-                  <option value="国铁铁路局">仅看国铁铁路局</option>
-                  <option value="中车/中铁等央企">仅看中车/中铁等央企</option>
+                  <option value="不限" selected>不限（五大类全库优选）</option>
+                  <option value="国铁铁路局">国铁 18 个铁路局</option>
+                  <option value="央国企">央国企（中车/中铁/铁建/交投等）</option>
+                  <option value="事业单位/科研院所">事业单位 / 科研院所 / 高校</option>
+                  <option value="公务员/选调生">公务员 / 选调生 / 行政机关</option>
+                  <option value="私企/民企">优质私企 / 民企（车企/科技大厂）</option>
                 </select>
               </div>
             </div>
@@ -135,11 +138,14 @@
                 <option value="不限" selected>不限方向（全库优选）</option>
                 <option value="车辆与动车组运维">车辆与动车组运维</option>
                 <option value="机务乘务与检修">机务乘务与检修</option>
-                <option value="轨道装备研发与制造">轨道装备研发与制造（中车等）</option>
+                <option value="轨道与制造研发">轨道与制造研发（中车/车企等）</option>
                 <option value="工务线桥与养护">工务线桥与养护</option>
                 <option value="供电与电务信号">供电与电务信号</option>
                 <option value="车务运输与调度">车务运输与调度</option>
-                <option value="综合与工程管理">综合与工程管理</option>
+                <option value="软件/AI与信息化">软件 / AI 与信息化</option>
+                <option value="科研院所与事业单位">科研院所与事业单位</option>
+                <option value="公务员与选调招考">公务员与选调招考</option>
+                <option value="综合与工程管理">综合与工程管理（含法务/财务）</option>
               </select>
             </div>
 
@@ -178,7 +184,7 @@
               <span class="badge" id="recommendModeBadge">待匹配</span>
             </div>
             <div class="summary-body" id="recommendSummaryBody">
-              确认左侧专业与求职偏好后，点击「生成精准匹配（免费免口令）」，即可基于国铁 18 局及中车/中铁真实招聘库计算 5 维量化匹配分并展示透明推荐理由。
+              确认左侧专业与求职偏好后，点击「生成精准匹配（免费免口令）」，即可基于五大公开招聘源（覆盖国铁 18 局、央国企、事业单位/科研院所、公务员/选调生与优质私企）计算 5 维量化匹配分并展示透明推荐理由。
             </div>
           </div>
 
@@ -191,7 +197,7 @@
     <section class="tab-panel" id="tab-jobs" role="tabpanel" hidden>
       <div class="card filter-bar">
         <div class="filter-search-row">
-          <input type="text" id="jobSearchInput" class="search-input" maxlength="200" placeholder="输入关键词（支持铁路术语扩展，如：动车组、机务段、车辆工程、中车、北京局）" />
+          <input type="text" id="jobSearchInput" class="search-input" maxlength="200" placeholder="输入关键词（支持术语扩展，如：动车组、选调生、事业单位、中车、比亚迪、软件、土木）" />
           <div class="filter-search-btns">
             <button class="btn btn-primary" id="jobSearchBtn" type="button">检索岗位</button>
             <button class="btn btn-outline-dark" id="resetJobsFilterBtn" type="button">重置筛选</button>
@@ -199,10 +205,21 @@
         </div>
 
         <div class="filter-selects-row">
+          <select id="filterOrgType" aria-label="单位性质筛选">
+            <option value="全部">全部单位性质</option>
+            <option value="国铁铁路局">国铁铁路局</option>
+            <option value="央国企">央国企</option>
+            <option value="事业单位/科研院所">事业单位/科研院所</option>
+            <option value="公务员/选调生">公务员/选调生</option>
+            <option value="私企/民企">私企/民企</option>
+          </select>
           <select id="filterSource" aria-label="来源筛选">
-            <option value="全部">全部来源</option>
+            <option value="全部">全部五大权威来源</option>
             <option value="中国铁路人才招聘网">中国铁路人才招聘网</option>
-            <option value="国聘网">国聘网（中车/中铁/铁建）</option>
+            <option value="国聘网">国聘网</option>
+            <option value="教育部24365就业平台">教育部24365就业平台</option>
+            <option value="高校选调与行业校招网">高校选调与行业校招网</option>
+            <option value="名企官网直招">名企官网直招</option>
           </select>
           <select id="filterCategory" aria-label="岗位类别筛选">
             <option value="全部">全部岗位类别</option>
@@ -231,9 +248,11 @@
           <div class="quick-tags" aria-label="热门关键词快捷标签">
             <button class="chip" data-q="车辆工程" type="button">车辆工程</button>
             <button class="chip" data-q="动车组" type="button">动车组</button>
-            <button class="chip" data-q="机务" type="button">机务段</button>
-            <button class="chip" data-q="供电" type="button">供电与信号</button>
             <button class="chip" data-q="中车" type="button">中国中车</button>
+            <button class="chip" data-q="选调生" type="button">选调生/公考</button>
+            <button class="chip" data-q="研究院" type="button">科研院所/事业</button>
+            <button class="chip" data-q="比亚迪" type="button">比亚迪/车企</button>
+            <button class="chip" data-q="软件" type="button">软件 / AI</button>
             <button class="chip" data-q="土木工程" type="button">土木 / 工务</button>
           </div>
         </div>
@@ -317,7 +336,7 @@
             <button class="btn btn-primary btn-sm" id="triggerSyncBtn" type="button">立即刷新数据</button>
           </div>
           <p class="sync-desc" id="syncEnvDesc">
-            本地常驻运行时可通过体验口令触发双源增量同步；公网托管版以只读快照模式运行，由 GitHub Actions 每 24 小时自动同步。
+            系统每 24 小时自动增量采集五大公开权威数据源，并自动执行过期职位清退（剔除已过报名截止日及超期陈旧岗位），确保在库岗位始终鲜活有效。
           </p>
           <div class="sync-log-list" id="syncLogList"></div>
         </div>
@@ -331,7 +350,7 @@
         <div class="compliance-body">
           <p>本项目严格遵循《中华人民共和国个人信息保护法》与《中华人民共和国数据安全法》要求，在架构与流程中强制落实以下合规红线：</p>
           <ul>
-            <li><strong>仅采集公开招聘公告</strong>：系统数据源仅限中国铁路人才招聘网与国聘网面向社会公开发布的岗位招聘公告，采集阶段内置敏感词过滤，<strong>严禁采集或展示</strong>任何“拟录用公示”“面试名单”“人员公示”等涉及个人隐私的数据。</li>
+            <li><strong>仅采集五大权威公开招聘源 + 24h 自动淘汰失效信息</strong>：系统数据源涵盖中国铁路人才招聘网、国聘网、教育部 24365 国家大学生就业服务平台、交通特色高校公开招考网及头部名企官网公开招聘接口，全面覆盖石铁大各专业适配的国铁、央国企、事业单位、公务员/选调生与优质私企；每次 24 小时刷新自动清退已过截止日期的失效岗位，并<strong>严禁采集或展示</strong>任何“拟录用公示”“面试名单”“人员公示”等涉及个人隐私的数据。</li>
             <li><strong>PDF 简历仅内存解析、绝不落盘</strong>：上传的 PDF 简历文件仅在服务端内存中完成文本提取与特征匹配，<strong>绝不写入服务器磁盘、临时目录、SQLite 数据库或第三方日志</strong>，响应结束即销毁。</li>
             <li><strong>可验证、不编造</strong>：所有推荐与检索结果均附原始官方公告链接与采集时间，不编造库外岗位或虚假调研数据；投递前请以用人单位官网最新公告为准。</li>
           </ul>
@@ -390,7 +409,7 @@
       </div>
       <div class="modal-body">
         <p>1. 本系统为石家庄铁道大学 2026 年大学生创新创业训练计划项目（编号：202610107337）研究成果，仅用于高校就业信息精准分析辅助。</p>
-        <p>2. 所有招聘岗位均来自中国铁路人才招聘网与国聘网公开发布的招聘公告，已过滤任何涉及个人隐私的拟录用/面试公示页面。</p>
+        <p>2. 所有招聘岗位均来自中国铁路人才招聘网、国聘网、教育部 24365 就业平台、高校公开招考网与名企官网公开发布的在招信息，每 24 小时自动刷新并清退过期失效职位，已严格过滤任何涉及个人隐私的拟录用/面试公示页面。</p>
         <p>3. 你填写的个人画像与上传的 PDF 简历仅在服务器内存中完成当次实时解析与计算，绝不落盘、不入库、不留存。</p>
         <div class="form-actions">
           <button class="btn btn-primary" id="ackPrivacyBtn" type="button">我已知晓</button>

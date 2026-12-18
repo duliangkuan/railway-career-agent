@@ -2,6 +2,7 @@
 import {
   COMMON_MAJORS,
   JOBS_DATA,
+  ORG_TYPES,
   RAILWAY_BUREAUS,
   RAILWAY_GLOSSARY,
   SNAPSHOT_UPDATED_AT,
@@ -250,19 +251,31 @@ function tokenize(text: string): string[] {
   return tokens;
 }
 
+function getActiveJobs(): any[] {
+  const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  return JOBS_DATA.filter((j) => {
+    const dl = String(j?.deadline || "").trim().slice(0, 10);
+    if (dl.length === 10 && /^\d{4}-\d{2}-\d{2}$/.test(dl) && dl < today) {
+      return false;
+    }
+    return true;
+  });
+}
+
 function searchJobs(query: string, topK = 20): Array<{ job: any; score: number }> {
+  const activePool = getActiveJobs();
   const q = (query || "").trim();
-  if (!q) return JOBS_DATA.slice(0, topK).map((job) => ({ job, score: 0 }));
+  if (!q) return activePool.slice(0, topK).map((job) => ({ job, score: 0 }));
 
   const expanded = expandGlossary(q);
   const qTokens = Array.from(new Set(tokenize(`${q} ${expanded.join(" ")}`)));
-  if (!qTokens.length) return JOBS_DATA.slice(0, topK).map((job) => ({ job, score: 0 }));
+  if (!qTokens.length) return activePool.slice(0, topK).map((job) => ({ job, score: 0 }));
 
   const qLower = q.toLowerCase();
   const scored: Array<{ job: any; score: number }> = [];
 
-  for (const job of JOBS_DATA) {
-    const titleComp = `${job.job_title || ""} ${job.company || ""} ${job.bureau_group || ""}`.toLowerCase();
+  for (const job of activePool) {
+    const titleComp = `${job.job_title || ""} ${job.company || ""} ${job.org_type || ""} ${job.bureau_group || ""}`.toLowerCase();
     const fullBlob = `${titleComp} ${job.category || ""} ${job.education || ""} ${job.location || ""} ${job.major_req || ""} ${job.description || ""}`.toLowerCase();
     let hits = 0;
     let titleHits = 0;
@@ -305,10 +318,12 @@ function scoreProfileAgainstJob(profile: any, job: any) {
     } else {
       const groups = [
         ["车辆工程", "机械工程", "机械设计制造及其自动化", "机械电子工程", "能源与动力工程", "智能制造工程", "材料"],
-        ["电气工程", "自动化", "轨道交通信号", "电子信息", "通信工程"],
-        ["土木工程", "道路桥梁", "铁道工程", "测绘", "工程管理"],
-        ["交通运输", "交通工程", "物流"],
-        ["计算机", "软件工程", "人工智能", "数据科学"],
+        ["电气工程", "自动化", "轨道交通信号", "轨道交通电气", "电子信息", "通信工程", "测控"],
+        ["土木工程", "道路桥梁", "铁道工程", "城市地下空间", "测绘", "勘查", "地质", "水利", "工程力学", "安全工程"],
+        ["交通运输", "交通工程", "物流", "供应链"],
+        ["计算机", "软件工程", "人工智能", "数据科学", "网络工程", "信息安全", "信息管理", "数学"],
+        ["法学", "会计", "财务管理", "金融", "经济", "国际经济与贸易", "工商管理", "工程管理", "工程造价"],
+        ["英语", "汉语言文学", "建筑学", "城乡规划", "视觉传达", "环境设计", "工业设计"],
       ];
       let matched = false;
       for (const grp of groups) {
@@ -367,10 +382,15 @@ function scoreProfileAgainstJob(profile: any, job: any) {
       locScore = 7;
     }
   }
-  if (targetSector === "国铁铁路局" && job.source !== "中国铁路人才招聘网") {
-    locScore = Math.max(4, locScore - 6);
-  } else if (targetSector === "中车/中铁等央企" && job.source !== "国聘网") {
-    locScore = Math.max(4, locScore - 6);
+  const jobOt = String(job.org_type || "").trim() || (job.source === "中国铁路人才招聘网" ? "国铁铁路局" : "央国企");
+  const normSector = targetSector === "中车/中铁等央企" ? "央国企" : targetSector;
+  if (normSector && normSector !== "不限") {
+    if (jobOt === normSector) {
+      locScore = Math.min(20, locScore + 2);
+      reasons.push(`单位性质契合：属于意向「${jobOt}」`);
+    } else {
+      locScore = Math.max(4, locScore - 8);
+    }
   }
 
   // 4. 工作性质 (10)
@@ -416,10 +436,10 @@ function scoreProfileAgainstJob(profile: any, job: any) {
   };
 }
 
-function buildRuleSummary(profile: any, topItems: any[]): string {
-  const major = profile?.major || "铁路相关专业";
+function buildRuleSummary(profile: any, topItems: any[], totalCount: number): string {
+  const major = profile?.major || "相关专业";
   const edu = profile?.education || "本科";
-  const lines = [`基于你的画像（**${major}** / **${edu}**），系统已完成全库 269 条岗位量化匹配，排名前 ${topItems.length} 的高契合岗位如下：`];
+  const lines = [`基于你的画像（**${major}** / **${edu}**），系统已完成全库 **${totalCount}** 条有效在招岗位量化匹配，排名前 ${topItems.length} 的高契合岗位如下：`];
   topItems.slice(0, 3).forEach((item, idx) => {
     const j = item.job;
     const r = (item.reasons || []).slice(0, 2).join("；") || "专业与学历条件匹配";
@@ -571,7 +591,8 @@ export async function handler(request: Request): Promise<Response> {
   const action = (url.searchParams.get("action") || "").trim();
   const serverKey = getServerKey();
   const qoderPat = getQoderPat();
-  const serverAiConfigured = Boolean(serverKey || qoderPat);
+  const serverAiConfigured = Boolean(serverKey);
+  const activeJobs = getActiveJobs();
 
   // 1. Health
   if (action === "health" || (!action && request.method === "GET")) {
@@ -579,7 +600,7 @@ export async function handler(request: Request): Promise<Response> {
       ok: true,
       status: "healthy",
       runtime: "qoder-sites-cn-edge",
-      total_jobs: JOBS_DATA.length,
+      total_jobs: activeJobs.length,
       data_updated_at: SNAPSHOT_UPDATED_AT,
       serverless: true,
       server_ai_configured: serverAiConfigured,
@@ -593,13 +614,15 @@ export async function handler(request: Request): Promise<Response> {
   // 2. Meta
   if (action === "meta" && request.method === "GET") {
     const sources: Record<string, number> = {};
+    const orgTypes: Record<string, number> = {};
     const categories: Record<string, number> = {};
     const bureaus: Record<string, number> = {};
     const regions: Record<string, number> = {};
     const educations: Record<string, number> = {};
 
-    for (const j of JOBS_DATA) {
+    for (const j of activeJobs) {
       sources[j.source || "未知"] = (sources[j.source || "未知"] || 0) + 1;
+      orgTypes[j.org_type || "央国企"] = (orgTypes[j.org_type || "央国企"] || 0) + 1;
       categories[j.category || "其他"] = (categories[j.category || "其他"] || 0) + 1;
       bureaus[j.bureau_group || "其他"] = (bureaus[j.bureau_group || "其他"] || 0) + 1;
       regions[j.region || "全国"] = (regions[j.region || "全国"] || 0) + 1;
@@ -611,9 +634,11 @@ export async function handler(request: Request): Promise<Response> {
 
     return jsonResp({
       ok: true,
-      total_jobs: JOBS_DATA.length,
+      total_jobs: activeJobs.length,
       data_updated_at: SNAPSHOT_UPDATED_AT,
-      sources,
+      sources: sortObj(sources),
+      org_types: sortObj(orgTypes),
+      org_type_list: ORG_TYPES,
       categories: sortObj(categories),
       bureaus: sortObj(bureaus),
       regions: sortObj(regions),
@@ -635,15 +660,17 @@ export async function handler(request: Request): Promise<Response> {
   if (action === "jobs" && request.method === "GET") {
     const q = (url.searchParams.get("q") || "").trim();
     const source = (url.searchParams.get("source") || "").trim();
+    const orgType = (url.searchParams.get("org_type") || "").trim();
     const category = (url.searchParams.get("category") || "").trim();
     const region = (url.searchParams.get("region") || "").trim();
     const education = (url.searchParams.get("education") || "").trim();
     const page = Math.max(1, parseInt(url.searchParams.get("page") || "1", 10) || 1);
     const pageSize = Math.min(50, Math.max(1, parseInt(url.searchParams.get("page_size") || "12", 10) || 12));
 
-    const candidates = q ? searchJobs(q, JOBS_DATA.length).map((x) => x.job) : JOBS_DATA;
+    const candidates = q ? searchJobs(q, activeJobs.length).map((x) => x.job) : activeJobs;
     const filtered = candidates.filter((j) => {
       if (source && source !== "全部" && j.source !== source) return false;
+      if (orgType && orgType !== "全部" && j.org_type !== orgType) return false;
       if (category && category !== "全部" && j.category !== category) return false;
       if (region && region !== "全部") {
         const blob = `${j.region || ""} ${j.bureau_group || ""} ${j.location || ""} ${j.company || ""}`;
@@ -831,7 +858,7 @@ export async function handler(request: Request): Promise<Response> {
     }
 
     const ranked = [];
-    for (const job of JOBS_DATA) {
+    for (const job of activeJobs) {
       if (targetCat && targetCat !== "不限" && job.category !== targetCat) continue;
       const ev = scoreProfileAgainstJob(profile, job);
       const bonus = Math.min(8, (rMap.get(job.id) || 0) * 10);
@@ -847,7 +874,7 @@ export async function handler(request: Request): Promise<Response> {
     ranked.sort((a, b) => b.score - a.score);
     const topItems = ranked.slice(0, topK);
 
-    let summary = buildRuleSummary(profile, topItems.slice(0, 5));
+    let summary = buildRuleSummary(profile, topItems.slice(0, 5), activeJobs.length);
     let aiMode = "rule_only";
     let authNotice = "";
 

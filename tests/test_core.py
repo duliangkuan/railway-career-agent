@@ -1,8 +1,14 @@
 """核心功能与合规边界自动化单元测试。"""
 import unittest
-from app.database import load_all_jobs
+from app.database import _is_safe_job, load_all_jobs
 from app.server import app
-from crawler.taxonomy import is_privacy_sensitive_notice, expand_query_with_glossary
+from crawler.taxonomy import (
+    ORG_TYPES,
+    expand_query_with_glossary,
+    infer_org_type,
+    is_privacy_sensitive_notice,
+    is_unrelated_discipline,
+)
 
 
 class RailwayCareerAgentTests(unittest.TestCase):
@@ -34,6 +40,46 @@ class RailwayCareerAgentTests(unittest.TestCase):
         self.assertGreater(meta["total_jobs"], 100)
         self.assertIn("中国铁路人才招聘网", meta["sources"])
         self.assertIn("国聘网", meta["sources"])
+        self.assertIn("教育部24365就业平台", meta["sources"])
+        self.assertIn("org_types", meta)
+        for ot in ORG_TYPES:
+            self.assertGreater(meta["org_types"].get(ot, 0), 0, f"应包含 {ot} 真实在招岗位")
+
+    def test_org_type_precision_and_expiry_guard(self):
+        # 反标题党：私企不得误归为公务员
+        self.assertEqual(
+            infer_org_type("小船出海教育科技(北京)有限公司", "公务员一般的岗！本科免笔试！", "民营企业"),
+            "私企/民企",
+        )
+        # 事业单位优先于“教育局”机关字样
+        self.assertEqual(
+            infer_org_type("厦门市教育局", "面向2027届高校毕业生招聘事业单位教师", "机关/事业单位"),
+            "事业单位/科研院所",
+        )
+        self.assertEqual(
+            infer_org_type("广东省", "广东省2027年度选调优秀大学毕业生公告", "机关"),
+            "公务员/选调生",
+        )
+        self.assertEqual(
+            infer_org_type("内蒙古交通集团有限公司", "2026年下半年公开招聘"),
+            "央国企",
+        )
+        self.assertTrue(is_unrelated_discipline("广州市卫生健康系统事业单位 - 全科医师/中医/儿科/护理"))
+        # 过期截止日期岗位应在读路径实时拦截
+        self.assertFalse(
+            _is_safe_job({"company": "测试单位", "job_title": "机械工程师", "deadline": "2020-01-01"})
+        )
+        self.assertTrue(
+            _is_safe_job({"company": "测试单位", "job_title": "机械工程师", "deadline": "2099-12-31"})
+        )
+
+    def test_jobs_org_type_filter(self):
+        r = self.client.get("/api/jobs?org_type=公务员/选调生&page_size=10")
+        self.assertEqual(r.status_code, 200)
+        data = r.get_json()
+        self.assertGreater(data["total"], 0)
+        for item in data["items"]:
+            self.assertEqual(item.get("org_type"), "公务员/选调生")
 
     def test_jobs_search_and_filter(self):
         r = self.client.get("/api/jobs?q=车辆工程&page_size=10")

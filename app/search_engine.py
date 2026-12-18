@@ -40,6 +40,7 @@ def _configure_jieba_safe() -> None:
             "电气工程及其自动化", "土木工程", "动车组机械师", "机务乘务", "机务检修",
             "车务调车", "客车运维", "货车运维", "工务运维", "供电运维", "电务运维",
             "中国中车", "中国铁建", "中国中铁", "石家庄铁道大学",
+            "选调生", "事业单位", "公务员", "比亚迪", "长城汽车",
         ]:
             jieba.add_word(extra_word, freq=10000)
     except Exception:
@@ -74,6 +75,7 @@ class HybridJobRetriever:
             job.get("job_title", ""),
             job.get("job_title", ""),  # 标题加权
             job.get("company", ""),
+            job.get("org_type", ""),
             job.get("bureau_group", ""),
             job.get("region", ""),
             job.get("category", ""),
@@ -197,10 +199,12 @@ def score_profile_against_job(profile: Dict[str, Any], job: Dict[str, Any]) -> D
         else:
             major_groups = [
                 ["车辆工程", "机械工程", "机械设计制造及其自动化", "机械电子工程", "能源与动力工程", "智能制造工程", "材料"],
-                ["电气工程", "自动化", "轨道交通信号", "电子信息", "通信工程"],
-                ["土木工程", "道路桥梁", "铁道工程", "测绘", "工程管理"],
-                ["交通运输", "交通工程", "物流"],
-                ["计算机", "软件工程", "人工智能", "数据科学"],
+                ["电气工程", "自动化", "轨道交通信号", "轨道交通电气", "电子信息", "通信工程", "测控"],
+                ["土木工程", "道路桥梁", "铁道工程", "城市地下空间", "测绘", "勘查", "地质", "水利", "工程力学", "安全工程"],
+                ["交通运输", "交通工程", "物流", "供应链"],
+                ["计算机", "软件工程", "人工智能", "数据科学", "网络工程", "信息安全", "信息管理", "数学"],
+                ["法学", "会计", "财务管理", "金融", "经济", "国际经济与贸易", "工商管理", "工程管理", "工程造价"],
+                ["英语", "汉语言文学", "建筑学", "城乡规划", "视觉传达", "环境设计", "工业设计"],
             ]
             matched_group = False
             for grp in major_groups:
@@ -255,10 +259,16 @@ def score_profile_against_job(profile: Dict[str, Any], job: Dict[str, Any]) -> D
     else:
         loc_score = 16
 
-    if target_sector == "国铁铁路局" and job.get("source") != "中国铁路人才招聘网":
-        loc_score = max(4, loc_score - 6)
-    elif target_sector == "中车/中铁等央企" and job.get("source") != "国聘网":
-        loc_score = max(4, loc_score - 6)
+    job_ot = _safe_str(job.get("org_type")) or (
+        "国铁铁路局" if job.get("source") == "中国铁路人才招聘网" else "央国企"
+    )
+    normalized_sector = "央国企" if target_sector == "中车/中铁等央企" else target_sector
+    if normalized_sector and normalized_sector != "不限":
+        if job_ot == normalized_sector:
+            loc_score = min(20, loc_score + 2)
+            reasons.append(f"单位性质契合：属于意向「{job_ot}」")
+        else:
+            loc_score = max(4, loc_score - 8)
 
     # 4. 工作性质与倒班/外勤适配（10 分）
     nature_score = 10

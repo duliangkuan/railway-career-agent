@@ -22,7 +22,7 @@ from app.agent_core import (
 )
 from app.database import load_all_jobs, load_snapshot_metadata, load_sync_logs
 from app.resume_parser import InvalidPdfError, parse_pdf_resume_bytes
-from crawler.taxonomy import COMMON_MAJORS, RAILWAY_BUREAUS, RAILWAY_GLOSSARY
+from crawler.taxonomy import COMMON_MAJORS, ORG_TYPES, RAILWAY_BUREAUS, RAILWAY_GLOSSARY
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -591,6 +591,7 @@ def get_meta():
 
     jobs, _ = _get_snapshot_state()
     source_counts: Dict[str, int] = defaultdict(int)
+    org_type_counts: Dict[str, int] = defaultdict(int)
     category_counts: Dict[str, int] = defaultdict(int)
     bureau_counts: Dict[str, int] = defaultdict(int)
     region_counts: Dict[str, int] = defaultdict(int)
@@ -598,6 +599,7 @@ def get_meta():
 
     for j in jobs:
         source_counts[j.get("source") or "未知"] += 1
+        org_type_counts[j.get("org_type") or "央国企"] += 1
         category_counts[j.get("category") or "其他"] += 1
         bureau_counts[j.get("bureau_group") or "其他"] += 1
         region_counts[j.get("region") or "全国"] += 1
@@ -616,7 +618,9 @@ def get_meta():
             "ok": True,
             "total_jobs": len(jobs),
             "data_updated_at": updated_at,
-            "sources": dict(source_counts),
+            "sources": dict(sorted(source_counts.items(), key=lambda x: x[1], reverse=True)),
+            "org_types": dict(sorted(org_type_counts.items(), key=lambda x: x[1], reverse=True)),
+            "org_type_list": ORG_TYPES,
             "categories": dict(sorted(category_counts.items(), key=lambda x: x[1], reverse=True)),
             "bureaus": dict(sorted(bureau_counts.items(), key=lambda x: x[1], reverse=True)),
             "regions": dict(sorted(region_counts.items(), key=lambda x: x[1], reverse=True)),
@@ -645,6 +649,7 @@ def list_jobs():
     try:
         q = _parse_strict_str(request.args.get("q"), "q", 200)
         source = _parse_strict_str(request.args.get("source"), "source", 80)
+        org_type = _parse_strict_str(request.args.get("org_type"), "org_type", 60)
         category = _parse_strict_str(request.args.get("category"), "category", 80)
         region = _parse_strict_str(request.args.get("region"), "region", 80)
         education = _parse_strict_str(request.args.get("education"), "education", 40)
@@ -665,6 +670,8 @@ def list_jobs():
     filtered = []
     for j in candidates:
         if source and source != "全部" and j.get("source") != source:
+            continue
+        if org_type and org_type != "全部" and j.get("org_type") != org_type:
             continue
         if category and category != "全部" and j.get("category") != category:
             continue
@@ -1018,7 +1025,7 @@ def trigger_sync():
         try:
             from crawler.sync_runner import run_sync
 
-            run_sync(trigger_type="manual_web", rczp_max_notices=18, iguopin_pages=2)
+            run_sync(trigger_type="manual_web", rczp_max_notices=20, iguopin_pages=1, ncss_limit=12, tech_limit=8)
             _reload_cache()
         except Exception:
             app.logger.exception("Background sync failed")
@@ -1031,13 +1038,13 @@ def trigger_sync():
         {
             "ok": True,
             "running": True,
-            "message": "已启动双源实时采集任务（中国铁路人才招聘网 + 国聘网），预计 20-40 秒后自动刷新岗位库。",
+            "message": "已启动五源实时增量采集与过期自动清退任务（国铁招聘网 + 国聘网 + 教育部24365 + 高校选调公考网 + 名企直招），稍候自动刷新全库。",
         }
     )
 
 
 def start_scheduler() -> None:
-    """本地/常驻服务器运行时启动 APScheduler 每 24 小时自动增量刷新。"""
+    """本地/常驻服务器运行时启动 APScheduler 每 24 小时自动增量刷新并清退过期失效职位。"""
     if _is_serverless():
         return
     try:
@@ -1054,7 +1061,7 @@ def start_scheduler() -> None:
             try:
                 from crawler.sync_runner import run_sync
 
-                run_sync(trigger_type="scheduled_24h", rczp_max_notices=20, iguopin_pages=2)
+                run_sync(trigger_type="scheduled_24h", rczp_max_notices=22, iguopin_pages=1, ncss_limit=12, tech_limit=8)
                 _reload_cache()
             except Exception:
                 app.logger.exception("Scheduled 24h sync failed")

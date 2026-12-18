@@ -17,6 +17,7 @@ from crawler.taxonomy import (
     classify_job_category,
     detect_bureau_and_region,
     extract_majors,
+    infer_org_type,
     infer_work_nature,
     is_privacy_sensitive_notice,
 )
@@ -138,6 +139,16 @@ def fetch_rczp_jobs(max_notices: int = 18) -> List[Dict]:
                 continue
 
             body_text = detail_page.inner_text("body")
+            # 解析公告正文中的报名截止日期（如“2026年11月17日至2027年1月15日”）
+            today_str = now_iso[:10]
+            deadline_str = ""
+            dl_m = re.search(r"至\s*(202\d)\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日", body_text)
+            if dl_m:
+                deadline_str = f"{dl_m.group(1)}-{int(dl_m.group(2)):02d}-{int(dl_m.group(3)):02d}"
+                # 若明确报名截止日期已过，直接跳过不再入库，确保全是在招有效岗位
+                if deadline_str < today_str:
+                    continue
+
             # 获取附表 PDF/Excel 链接（若有）
             att_links = detail_page.eval_on_selector_all(
                 "a[href*='/upload/']",
@@ -175,6 +186,8 @@ def fetch_rczp_jobs(max_notices: int = 18) -> List[Dict]:
                     {
                         "id": _make_job_id(n["notice_id"], idx, job_title),
                         "source": "中国铁路人才招聘网",
+                        "org_type": infer_org_type(bureau_full, job_title, "国企", "中国铁路人才招聘网"),
+                        "deadline": deadline_str,
                         "source_url": url,
                         "notice_title": n["title"],
                         "company": bureau_full,
@@ -211,6 +224,8 @@ def fetch_rczp_jobs(max_notices: int = 18) -> List[Dict]:
                     {
                         "id": _make_job_id(n["notice_id"], 0, "summary"),
                         "source": "中国铁路人才招聘网",
+                        "org_type": infer_org_type(bureau_full, job_title, "国企", "中国铁路人才招聘网"),
+                        "deadline": deadline_str,
                         "source_url": url,
                         "notice_title": n["title"],
                         "company": bureau_full,
