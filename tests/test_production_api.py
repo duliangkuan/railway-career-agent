@@ -387,6 +387,7 @@ def test_recommend_and_chat_rule_only_open_without_passcode(client):
 
 def test_ai_missing_and_invalid_credentials_graceful_fallback(client, monkeypatch):
     _set_passcode(monkeypatch, "demo_pass_2026")
+    monkeypatch.setattr(server_mod, "PUBLIC_AI_ENABLED", False)
 
     # 1. 缺少凭证 -> 200 优雅降级 + protected=True + AI_AUTH_REQUIRED
     for endpoint, payload in [

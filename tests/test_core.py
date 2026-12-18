@@ -64,7 +64,7 @@ class RailwayCareerAgentTests(unittest.TestCase):
         self.assertGreaterEqual(data["recommendations"][0]["score"], 60)
 
     def test_chat_rule_fallback_without_code(self):
-        r = self.client.post("/api/chat", json={"question": "动车组机械师是做什么的？", "use_ai": True})
+        r = self.client.post("/api/chat", json={"question": "动车组机械师是做什么的？", "use_ai": False})
         self.assertEqual(r.status_code, 200)
         data = r.get_json()
         self.assertIn("动车组", data["answer"])

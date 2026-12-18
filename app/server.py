@@ -79,6 +79,7 @@ app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024  # 限制 PDF 简历上传不
 
 ACCESS_CODE = os.environ.get("ACCESS_CODE", "stdu2026").strip()
 PASSCODE_ENABLED = bool(ACCESS_CODE)
+PUBLIC_AI_ENABLED = os.environ.get("PUBLIC_AI_ENABLED", "1").strip() == "1"
 IS_SERVERLESS = bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
 DAILY_AI_LIMIT_PER_IP = _env_int("DAILY_AI_LIMIT_PER_IP", 30, 1, 10000)
 
@@ -541,6 +542,7 @@ def health():
             "data_updated_at": meta.get("updated_at") or "",
             "serverless": _is_serverless(),
             "server_ai_configured": _is_server_ai_configured(),
+            "public_ai_enabled": bool(PUBLIC_AI_ENABLED and _is_server_ai_configured()),
             "passcode_enabled": bool(PASSCODE_ENABLED and ACCESS_CODE),
             "daily_ai_limit_per_ip": DAILY_AI_LIMIT_PER_IP,
             "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -595,6 +597,7 @@ def get_meta():
             "sync_running": sync_running_now,
             "serverless": _is_serverless(),
             "server_ai_configured": _is_server_ai_configured(),
+            "public_ai_enabled": bool(PUBLIC_AI_ENABLED and _is_server_ai_configured()),
             "passcode_enabled": bool(PASSCODE_ENABLED and ACCESS_CODE),
         }
     )
@@ -704,6 +707,17 @@ def _evaluate_ai_access(
         return "user_key", "", None, None
 
     if not access_code:
+        if PUBLIC_AI_ENABLED and _is_server_ai_configured():
+            ip = _get_client_ip()
+            allowed, limit, remaining, reset_epoch, retry_after = _rate_limiter.check_and_consume_daily(
+                ip, DAILY_AI_LIMIT_PER_IP
+            )
+            _set_rate_headers(limit, remaining, reset_epoch, retry_after if not allowed else None)
+            if not allowed:
+                msg = f"今日免费 AI 体验额度已达上限（{limit} 次），可填写个人 API Key 继续使用，或查看下方规则引擎结果。"
+                return "daily_exceeded", msg, None, (429, "DAILY_AI_QUOTA_EXCEEDED", msg)
+            return "server_key", "", None, None
+
         msg = "未提供体验口令或个人 API Key，已保留免口令规则匹配/知识库检索结果。"
         return (
             "required",

@@ -8,6 +8,7 @@ const state = {
   apiKey: localStorage.getItem("rail_api_key") || "",
   baseUrl: localStorage.getItem("rail_base_url") || "",
   isServerless: false,
+  publicAiEnabled: false,
 };
 
 function escapeHtml(str) {
@@ -96,6 +97,11 @@ function updateAuthUi() {
     label.textContent = "AI 已解锁（体验口令）";
     qaBanner.hidden = true;
     qaBadge.textContent = "AI 深度问答";
+  } else if (state.publicAiEnabled) {
+    btn.classList.add("unlocked");
+    label.textContent = "AI 问答已就绪";
+    qaBanner.hidden = true;
+    qaBadge.textContent = "DeepSeek AI 问答";
   } else {
     btn.classList.remove("unlocked");
     label.textContent = "规则免口令";
@@ -307,6 +313,8 @@ async function loadMeta() {
   const data = res.data;
   state.meta = data;
   state.isServerless = Boolean(data.serverless);
+  state.publicAiEnabled = Boolean(data.public_ai_enabled);
+  updateAuthUi();
 
   const totalJobs = Number(data.total_jobs || 0);
   document.getElementById("headerJobCount").textContent = `在库真实岗位 ${totalJobs} 条`;
@@ -872,7 +880,7 @@ async function sendQuestion(q) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       question,
-      use_ai: hasAiCredentials(),
+      use_ai: hasAiCredentials() || state.publicAiEnabled,
       ...getAuthPayload(),
     }),
   });
