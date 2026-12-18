@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.env
+.dev.vars
+.venv/
+venv/
+data/railway_jobs.db
+data/*.db-journal
+.DS_Store
+*.log

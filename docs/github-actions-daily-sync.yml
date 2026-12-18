@@ -1,0 +1,43 @@
+name: Daily Railway Jobs Sync (24h)
+
+on:
+  schedule:
+    # 每天北京时间 08:00（UTC 00:00）自动增量同步中国铁路人才招聘网与国聘网公开岗位
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-jobs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install crawler dependencies
+        run: |
+          pip install -r requirements-crawler.txt
+          playwright install chromium
+
+      - name: Run dual-source railway jobs sync
+        run: |
+          PYTHONPATH=. python -m crawler.sync_runner --trigger github-actions --rczp-notices 20 --iguopin-pages 2
+
+      - name: Commit updated snapshot if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/jobs_snapshot.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(data): daily railway jobs snapshot sync"
+            git push
+          else
+            echo "No snapshot changes detected."
+          fi
