@@ -4,6 +4,8 @@ const state = {
   jobsPage: 1,
   glossaryEntries: [],
   jobRegistry: new Map(),
+  jobBreakdownRegistry: new Map(),
+  theme: localStorage.getItem("rail_theme") === "dark" ? "dark" : "light",
   accessCode: localStorage.getItem("rail_access_code") || "",
   apiKey: localStorage.getItem("rail_api_key") || "",
   baseUrl: localStorage.getItem("rail_base_url") || "",
@@ -226,6 +228,98 @@ async function safeFetchJson(url, options = {}) {
       errCode: "NETWORK_ERROR",
     };
   }
+}
+
+function applyTheme(theme) {
+  const next = theme === "dark" ? "dark" : "light";
+  state.theme = next;
+  document.documentElement.setAttribute("data-theme", next);
+  localStorage.setItem("rail_theme", next);
+  const icon = document.getElementById("themeToggleIcon");
+  const label = document.getElementById("themeToggleLabel");
+  if (icon) icon.textContent = next === "dark" ? "☾" : "☀";
+  if (label) label.textContent = next === "dark" ? "CTC 调度暗屏" : "复兴号瓷白";
+}
+
+const themeToggleBtn = document.getElementById("themeToggleBtn");
+if (themeToggleBtn) {
+  themeToggleBtn.addEventListener("click", () => {
+    applyTheme(state.theme === "dark" ? "light" : "dark");
+  });
+}
+applyTheme(state.theme);
+
+function renderScoreRing(score) {
+  const s = Math.max(0, Math.min(100, Number(score || 0)));
+  const r = 24;
+  const c = 2 * Math.PI * r;
+  const dash = ((100 - s) / 100) * c;
+  const tierClass = s >= 80 ? "ring-high" : s >= 60 ? "ring-mid" : "ring-low";
+  return `
+    <div class="score-ring-box ${tierClass}" aria-label="综合匹配分 ${s} 分">
+      <svg class="score-ring-svg" viewBox="0 0 60 60" width="60" height="60" aria-hidden="true">
+        <circle class="score-ring-bg" cx="30" cy="30" r="${r}" />
+        <circle class="score-ring-fg" cx="30" cy="30" r="${r}" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${dash.toFixed(1)}" />
+      </svg>
+      <div class="score-ring-center">
+        <span class="score-num">${s}</span>
+        <span class="score-label">匹配分</span>
+      </div>
+    </div>`;
+}
+
+function renderRadarSvg(bd) {
+  if (!bd || typeof bd !== "object") return "";
+  const dims = [
+    { label: "专业", val: Number(bd.major || 0), max: 40 },
+    { label: "学历外语", val: Number(bd.education || 0), max: 20 },
+    { label: "路局地域", val: Number(bd.location || 0), max: 20 },
+    { label: "工作性质", val: Number(bd.work_nature || 0), max: 10 },
+    { label: "技能", val: Number(bd.skills || 0), max: 10 },
+  ];
+  const cx = 130;
+  const cy = 112;
+  const maxR = 72;
+  const pt = (idx, ratio) => {
+    const ang = -Math.PI / 2 + (idx * 2 * Math.PI) / dims.length;
+    return [cx + Math.cos(ang) * maxR * ratio, cy + Math.sin(ang) * maxR * ratio];
+  };
+  const gridPolys = [0.33, 0.66, 1]
+    .map((ratio) => {
+      const pts = dims.map((_, i) => pt(i, ratio).map((n) => n.toFixed(1)).join(",")).join(" ");
+      return `<polygon class="radar-grid" points="${pts}" />`;
+    })
+    .join("");
+  const axes = dims
+    .map((d, i) => {
+      const [x, y] = pt(i, 1);
+      const [lx, ly] = pt(i, 1.24);
+      const pct = Math.round((d.val / d.max) * 100);
+      return `
+        <line class="radar-axis" x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" />
+        <text class="radar-label" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" dominant-baseline="middle">${d.label} ${pct}%</text>`;
+    })
+    .join("");
+  const dataPts = dims
+    .map((d, i) => pt(i, Math.max(0.08, Math.min(1, d.val / d.max))).map((n) => n.toFixed(1)).join(","))
+    .join(" ");
+  const dots = dims
+    .map((d, i) => {
+      const [x, y] = pt(i, Math.max(0.08, Math.min(1, d.val / d.max)));
+      return `<circle class="radar-dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.4" />`;
+    })
+    .join("");
+
+  return `
+    <div class="radar-panel">
+      <div class="radar-panel-title">五维量化匹配雷达图</div>
+      <svg class="radar-svg" viewBox="0 0 260 226" width="260" height="226" role="img" aria-label="五维量化匹配雷达图">
+        ${gridPolys}
+        ${axes}
+        <polygon class="radar-area" points="${dataPts}" />
+        ${dots}
+      </svg>
+    </div>`;
 }
 
 function registerJob(job) {
@@ -747,12 +841,14 @@ function renderRecommendPayload(data) {
     .map((item, idx) => {
       const j = item.job || {};
       const jobId = registerJob(j);
+      if (item.breakdown) {
+        state.jobBreakdownRegistry.set(jobId, { score: item.score, breakdown: item.breakdown });
+      }
       const reasonsHtml = (item.reasons || []).map((r) => `<li>${escapeHtml(r)}</li>`).join("");
       const warnsHtml = (item.warnings || []).map((w) => `<li>${escapeHtml(w)}</li>`).join("");
       const natTags = (j.work_nature || []).map((t) => `<span class="meta-tag">${escapeHtml(t)}</span>`).join("");
       const safeSourceUrl = sanitizeUrl(j.source_url);
       const safeAttachUrl = sanitizeUrl(j.attachment_url);
-      const highClass = Number(item.score || 0) >= 80 ? "score-high" : "";
 
       return `
         <article class="rec-card">
@@ -764,10 +860,7 @@ function renderRecommendPayload(data) {
               </div>
               <div class="rec-company">${escapeHtml(j.company)} · ${escapeHtml(j.category)}</div>
             </div>
-            <div class="score-box ${highClass}">
-              <div class="score-num">${Number(item.score || 0)}</div>
-              <div class="score-label">综合匹配分</div>
-            </div>
+            ${renderScoreRing(item.score)}
           </div>
 
           <div class="meta-tags">
@@ -856,6 +949,9 @@ document.getElementById("btnAiRecommend").addEventListener("click", () => {
 function openJobDetail(job) {
   const safeSourceUrl = sanitizeUrl(job.source_url);
   const safeAttachUrl = sanitizeUrl(job.attachment_url);
+  const jobId = String(job.id || "");
+  const matchInfo = state.jobBreakdownRegistry.get(jobId);
+  const radarHtml = matchInfo ? renderRadarSvg(matchInfo.breakdown) : "";
   document.getElementById("modalJobTitle").textContent = `${job.company || ""} · ${job.job_title || ""}`;
   document.getElementById("modalJobBody").innerHTML = `
     <div class="meta-tags">
@@ -864,6 +960,7 @@ function openJobDetail(job) {
       <span class="badge badge-amber">招录：${escapeHtml(job.headcount)}</span>
       <span class="badge badge-green">学历：${escapeHtml(job.education)}</span>
     </div>
+    ${radarHtml}
     <p><strong>公告标题：</strong>${escapeHtml(job.notice_title || "详见官方公告")}</p>
     <p><strong>外语要求：</strong>${escapeHtml(job.language_req || "详见公告")}</p>
     <p><strong>工作地点/站段：</strong>${escapeHtml(job.location || "详见公告")}</p>

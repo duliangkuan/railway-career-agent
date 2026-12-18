@@ -1,23 +1,65 @@
 :root {
-  --rail-navy: #0f3d75;
-  --rail-blue: #1d5fa7;
+  /* 复兴号瓷白工业风（默认日间） */
+  --rail-navy: #0c2f60;
+  --rail-blue: #1a56a4;
   --rail-blue-soft: #eaf2fc;
+  --rail-accent: #c83e37;
   --rail-amber: #c96a09;
   --rail-amber-soft: #fef4e6;
-  --rail-green: #146c43;
-  --rail-green-soft: #e8f6ee;
+  --rail-green: #127149;
+  --rail-green-soft: #e7f6ef;
   --rail-red: #b42318;
   --rail-red-soft: #fef0ef;
-  --bg: #f4f7fb;
+  --bg: #f3f6fb;
   --surface: #ffffff;
-  --surface-muted: #f8fafd;
-  --border: #d8e2ee;
-  --border-strong: #bfd0e4;
-  --text: #152336;
-  --text-muted: #55667a;
+  --surface-muted: #f7fafe;
+  --border: #d6e1ee;
+  --border-strong: #b9cde4;
+  --text: #132236;
+  --text-muted: #51647a;
+  --topbar-bg: linear-gradient(135deg, #0b2d5c 0%, #164b91 65%, #1d5fa8 100%);
+  --topbar-border: linear-gradient(90deg, #c83e37 0%, #e07a16 55%, #1d5fa8 100%);
+  --ring-track: #e4edf8;
+  --ring-high: #127149;
+  --ring-mid: #1a56a4;
+  --ring-low: #c96a09;
+  --radar-grid: #cbd9ea;
+  --radar-area-fill: rgba(26, 86, 164, 0.18);
+  --radar-area-stroke: #1a56a4;
   --radius: 12px;
   --radius-sm: 8px;
-  --shadow: 0 2px 10px rgba(15, 61, 117, 0.05);
+  --shadow: 0 2px 12px rgba(12, 47, 96, 0.06);
+}
+
+[data-theme="dark"] {
+  /* CTC 调度暗色大屏（夜间答辩演示模式） */
+  --rail-navy: #38bdf8;
+  --rail-blue: #18e0b8;
+  --rail-blue-soft: rgba(24, 224, 184, 0.14);
+  --rail-accent: #18e0b8;
+  --rail-amber: #f59e0b;
+  --rail-amber-soft: rgba(245, 158, 11, 0.16);
+  --rail-green: #18e0b8;
+  --rail-green-soft: rgba(24, 224, 184, 0.16);
+  --rail-red: #f87171;
+  --rail-red-soft: rgba(248, 113, 113, 0.16);
+  --bg: #07111f;
+  --surface: #0e1c30;
+  --surface-muted: #13253e;
+  --border: #1e3758;
+  --border-strong: #2c4e79;
+  --text: #e6f1ff;
+  --text-muted: #8ea9c9;
+  --topbar-bg: linear-gradient(135deg, #050d18 0%, #0b1a30 60%, #102542 100%);
+  --topbar-border: linear-gradient(90deg, #18e0b8 0%, #38bdf8 55%, #f59e0b 100%);
+  --ring-track: #1b3352;
+  --ring-high: #18e0b8;
+  --ring-mid: #38bdf8;
+  --ring-low: #f59e0b;
+  --radar-grid: #27446a;
+  --radar-area-fill: rgba(24, 224, 184, 0.22);
+  --radar-area-stroke: #18e0b8;
+  --shadow: 0 6px 24px rgba(0, 0, 0, 0.36);
 }
 
 *, *::before, *::after {
@@ -44,10 +86,34 @@ html, body {
 
 /* Header */
 .topbar {
-  background: linear-gradient(135deg, var(--rail-navy) 0%, #164e91 100%);
+  background: var(--topbar-bg);
   color: #fff;
   padding: 14px 0;
-  border-bottom: 3px solid var(--rail-amber);
+  position: relative;
+}
+
+.topbar::after {
+  content: "";
+  display: block;
+  height: 3px;
+  width: 100%;
+  background: var(--topbar-border);
+  position: absolute;
+  left: 0;
+  bottom: 0;
+}
+
+.btn-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  color: #fff;
+}
+
+.btn-theme-toggle:hover {
+  background: rgba(255, 255, 255, 0.24);
 }
 
 .topbar-inner {
@@ -1469,4 +1535,275 @@ html, body {
   .qa-input-bar button {
     width: 100%;
   }
+}
+
+/* =====================================================================
+ * 复兴号瓷白 / CTC 调度暗色大屏 · 环形仪表盘、五维雷达图与暗色模式细节
+ * ===================================================================== */
+body {
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+[data-theme="dark"] body {
+  background-image:
+    linear-gradient(rgba(56, 189, 248, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, 0.035) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+/* SVG 环形得分仪表盘 */
+.score-ring-box {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.score-ring-svg {
+  transform: rotate(-90deg);
+  display: block;
+}
+
+.score-ring-bg {
+  fill: none;
+  stroke: var(--ring-track);
+  stroke-width: 5.5;
+}
+
+.score-ring-fg {
+  fill: none;
+  stroke-width: 5.5;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.35s ease;
+}
+
+.score-ring-box.ring-high .score-ring-fg {
+  stroke: var(--ring-high);
+}
+
+.score-ring-box.ring-mid .score-ring-fg {
+  stroke: var(--ring-mid);
+}
+
+.score-ring-box.ring-low .score-ring-fg {
+  stroke: var(--ring-low);
+}
+
+.score-ring-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.score-ring-center .score-num {
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.score-ring-center .score-label {
+  font-size: 9.5px;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+
+/* 五维 SVG 雷达图（单岗详情） */
+.radar-panel {
+  margin: 12px 0 14px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.radar-panel-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--rail-navy);
+  margin-bottom: 4px;
+  letter-spacing: 0.02em;
+}
+
+.radar-svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.radar-grid {
+  fill: none;
+  stroke: var(--radar-grid);
+  stroke-width: 1;
+}
+
+.radar-axis {
+  stroke: var(--radar-grid);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+}
+
+.radar-area {
+  fill: var(--radar-area-fill);
+  stroke: var(--radar-area-stroke);
+  stroke-width: 2;
+}
+
+.radar-dot {
+  fill: var(--radar-area-stroke);
+}
+
+.radar-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  fill: var(--text-muted);
+}
+
+/* CTC 调度暗色大屏（[data-theme="dark"]）全控件精细适配 */
+[data-theme="dark"] .tabbar {
+  background: rgba(10, 21, 38, 0.94);
+  backdrop-filter: blur(8px);
+}
+
+[data-theme="dark"] .tab-btn.active {
+  background: rgba(24, 224, 184, 0.14);
+  color: #18e0b8;
+  border-color: rgba(24, 224, 184, 0.4);
+}
+
+[data-theme="dark"] .form-row input,
+[data-theme="dark"] .form-row select,
+[data-theme="dark"] .form-row textarea,
+[data-theme="dark"] .filter-bar input,
+[data-theme="dark"] .filter-bar select,
+[data-theme="dark"] .qa-input-bar input,
+[data-theme="dark"] .glossary-filter-row input {
+  background: #091526;
+  color: var(--text);
+  border-color: var(--border);
+}
+
+[data-theme="dark"] .btn-primary {
+  background: #14b898;
+  color: #04131c;
+}
+
+[data-theme="dark"] .btn-primary:hover {
+  background: #18e0b8;
+}
+
+[data-theme="dark"] .btn-accent {
+  background: #d97706;
+  color: #fff;
+}
+
+[data-theme="dark"] .btn-outline-dark,
+[data-theme="dark"] .btn-ghost,
+[data-theme="dark"] .chip {
+  background: #11223a;
+  color: var(--text);
+  border-color: var(--border);
+}
+
+[data-theme="dark"] .chip:hover {
+  background: rgba(24, 224, 184, 0.16);
+  border-color: #18e0b8;
+  color: #18e0b8;
+}
+
+[data-theme="dark"] .meta-tag,
+[data-theme="dark"] .privacy-chip {
+  background: #142844;
+  color: #b7cde8;
+  border-color: #244068;
+}
+
+[data-theme="dark"] .chat-box {
+  background: #081322;
+  border-color: var(--border);
+}
+
+[data-theme="dark"] .chat-msg.user .chat-bubble {
+  background: #12487c;
+  color: #fff;
+}
+
+[data-theme="dark"] .chat-msg.bot .chat-bubble,
+[data-theme="dark"] .modal-card,
+[data-theme="dark"] .footer {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+[data-theme="dark"] .chat-source-card,
+[data-theme="dark"] .glossary-item,
+[data-theme="dark"] .sync-log-item,
+[data-theme="dark"] .upload-box {
+  background: var(--surface-muted);
+  border-color: var(--border);
+}
+
+[data-theme="dark"] .md-content strong,
+[data-theme="dark"] .md-content .md-h {
+  color: #38bdf8;
+}
+
+[data-theme="dark"] .md-content table.md-table {
+  background: #0b182a;
+}
+
+[data-theme="dark"] .md-content .md-table th {
+  background: #132844;
+  color: #18e0b8;
+  border-color: #233f66;
+}
+
+[data-theme="dark"] .md-content .md-table td {
+  border-color: #1d3556;
+}
+
+[data-theme="dark"] .md-content .md-table tbody tr:nth-child(even) td {
+  background: #0f2036;
+}
+
+[data-theme="dark"] .md-content .md-code {
+  background: #152b47;
+  color: #18e0b8;
+}
+
+[data-theme="dark"] .md-content .md-quote {
+  background: #10233c;
+  border-left-color: #18e0b8;
+}
+
+[data-theme="dark"] .bd-track,
+[data-theme="dark"] .bar-track {
+  background: #172d4a;
+}
+
+[data-theme="dark"] .bd-fill,
+[data-theme="dark"] .bar-fill {
+  background: linear-gradient(90deg, #18e0b8, #38bdf8);
+}
+
+[data-theme="dark"] .protected-banner {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+[data-theme="dark"] .btn-theme-toggle {
+  border-color: rgba(24, 224, 184, 0.55);
+  color: #18e0b8;
+  background: rgba(24, 224, 184, 0.12);
 }
